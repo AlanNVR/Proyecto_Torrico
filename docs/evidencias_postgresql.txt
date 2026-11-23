@@ -1,0 +1,84 @@
+=== Estructura de las tablas (psql: \d) ===
+                                            Table "public.habitacion"
+    Column     |         Type          | Collation | Nullable |                      Default                      
+---------------+-----------------------+-----------+----------+---------------------------------------------------
+ id_habitacion | integer               |           | not null | nextval('habitacion_id_habitacion_seq'::regclass)
+ numero        | character varying(10) |           | not null | 
+ tipo          | character varying(20) |           | not null | 
+ capacidad     | integer               |           | not null | 
+ tarifa_noche  | numeric(8,2)          |           | not null | 
+ estado        | character varying(20) |           | not null | 'disponible'::character varying
+Indexes:
+    "habitacion_pkey" PRIMARY KEY, btree (id_habitacion)
+    "habitacion_numero_key" UNIQUE CONSTRAINT, btree (numero)
+Check constraints:
+    "habitacion_capacidad_check" CHECK (capacidad >= 1 AND capacidad <= 8)
+    "habitacion_estado_check" CHECK (estado::text = ANY (ARRAY['disponible'::character varying, 'ocupada'::character varying, 'mantenimiento'::character varying]::text[]))
+    "habitacion_tarifa_noche_check" CHECK (tarifa_noche > 0::numeric)
+    "habitacion_tipo_check" CHECK (tipo::text = ANY (ARRAY['simple'::character varying, 'doble'::character varying, 'triple'::character varying, 'suite'::character varying]::text[]))
+Referenced by:
+    TABLE "reserva" CONSTRAINT "reserva_id_habitacion_fkey" FOREIGN KEY (id_habitacion) REFERENCES habitacion(id_habitacion) ON DELETE RESTRICT
+
+                                          Table "public.huesped"
+   Column   |          Type          | Collation | Nullable |                   Default                   
+------------+------------------------+-----------+----------+---------------------------------------------
+ id_huesped | integer                |           | not null | nextval('huesped_id_huesped_seq'::regclass)
+ cedula     | character varying(10)  |           | not null | 
+ nombres    | character varying(80)  |           | not null | 
+ apellidos  | character varying(80)  |           | not null | 
+ correo     | character varying(120) |           |          | 
+ telefono   | character varying(15)  |           | not null | 
+Indexes:
+    "huesped_pkey" PRIMARY KEY, btree (id_huesped)
+    "huesped_cedula_key" UNIQUE CONSTRAINT, btree (cedula)
+Check constraints:
+    "huesped_apellidos_check" CHECK (length(TRIM(BOTH FROM apellidos)) > 0)
+    "huesped_cedula_check" CHECK (es_cedula_valida(cedula::text))
+    "huesped_correo_check" CHECK (correo IS NULL OR correo::text ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text)
+    "huesped_nombres_check" CHECK (length(TRIM(BOTH FROM nombres)) > 0)
+    "huesped_telefono_check" CHECK (telefono::text ~ '^[0-9+]{7,15}$'::text)
+Referenced by:
+    TABLE "reserva" CONSTRAINT "reserva_id_huesped_fkey" FOREIGN KEY (id_huesped) REFERENCES huesped(id_huesped) ON DELETE RESTRICT
+
+                                              Table "public.reserva"
+    Column     |            Type             | Collation | Nullable |                   Default                   
+---------------+-----------------------------+-----------+----------+---------------------------------------------
+ id_reserva    | integer                     |           | not null | nextval('reserva_id_reserva_seq'::regclass)
+ codigo        | character varying(12)       |           | not null | 
+ id_huesped    | integer                     |           | not null | 
+ id_habitacion | integer                     |           | not null | 
+ fecha_entrada | date                        |           | not null | 
+ fecha_salida  | date                        |           | not null | 
+ estado        | character varying(20)       |           | not null | 'pendiente'::character varying
+ creada_en     | timestamp without time zone |           | not null | now()
+Indexes:
+    "reserva_pkey" PRIMARY KEY, btree (id_reserva)
+    "idx_reserva_habitacion_fechas" btree (id_habitacion, fecha_entrada, fecha_salida)
+    "idx_reserva_huesped" btree (id_huesped)
+    "no_solapamiento" EXCLUDE USING gist (id_habitacion WITH =, daterange(fecha_entrada, fecha_salida, '[)'::text) WITH &&) WHERE (estado::text = ANY (ARRAY['pendiente'::character varying, 'confirmada'::character varying]::text[]))
+    "reserva_codigo_key" UNIQUE CONSTRAINT, btree (codigo)
+Check constraints:
+    "chk_fechas" CHECK (fecha_salida > fecha_entrada)
+    "reserva_estado_check" CHECK (estado::text = ANY (ARRAY['pendiente'::character varying, 'confirmada'::character varying, 'cancelada'::character varying, 'finalizada'::character varying]::text[]))
+Foreign-key constraints:
+    "reserva_id_habitacion_fkey" FOREIGN KEY (id_habitacion) REFERENCES habitacion(id_habitacion) ON DELETE RESTRICT
+    "reserva_id_huesped_fkey" FOREIGN KEY (id_huesped) REFERENCES huesped(id_huesped) ON DELETE RESTRICT
+
+
+=== Contenido de reserva tras las pruebas ===
+  codigo  | id_huesped | id_habitacion | fecha_entrada | fecha_salida |   estado   
+----------+------------+---------------+---------------+--------------+------------
+ RES-0001 |          1 |             2 | 2026-11-23    | 2026-11-26   | confirmada
+ RES-0002 |          2 |             4 | 2026-11-22    | 2026-11-24   | confirmada
+ RES-0003 |          3 |             1 | 2026-12-01    | 2026-12-03   | pendiente
+ RES-0005 |          1 |             5 | 2026-12-21    | 2026-12-24   | pendiente
+(4 rows)
+
+
+=== Prueba directa de la restricción de no solapamiento en PostgreSQL ===
+ERROR:  conflicting key value violates exclusion constraint "no_solapamiento"
+DETAIL:  Key (id_habitacion, daterange(fecha_entrada, fecha_salida, '[)'::text))=(2, [2026-11-24,2026-11-25)) conflicts with existing key (id_habitacion, daterange(fecha_entrada, fecha_salida, '[)'::text))=(2, [2026-11-23,2026-11-26)).
+
+=== Prueba directa de cédula inválida ===
+ERROR:  new row for relation "huesped" violates check constraint "huesped_cedula_check"
+DETAIL:  Failing row contains (6, 1712345676, X, Y, null, 0991112233).
