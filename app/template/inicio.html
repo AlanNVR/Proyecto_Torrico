@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% block titulo %}Inicio · Hotel Torrico{% endblock %}
+{% block contenido %}
+<section class="card hero">
+  <h2>Panel de gestión</h2>
+  <p>Registre huéspedes, administre las habitaciones y controle las reservas con
+     validaciones de negocio conectadas a PostgreSQL.</p>
+  <div class="acciones">
+    <a class="btn" href="{{ url_for('reserva_crear') }}">+ Nueva reserva</a>
+    <a class="btn claro" href="{{ url_for('habitacion_crear') }}">+ Nueva habitación</a>
+    <a class="btn claro" href="{{ url_for('huesped_crear') }}">+ Nuevo huésped</a>
+  </div>
+</section>
+
+<div class="grid3">
+  <a class="card stat" href="{{ url_for('huespedes_listar') }}"><span class="stat-icon">👥</span>
+    <span><span class="num">{{ r.huespedes }}</span><span class="stat-etiqueta">Huéspedes registrados</span></span></a>
+  <a class="card stat" href="{{ url_for('habitaciones_listar') }}"><span class="stat-icon">🛏️</span>
+    <span><span class="num">{{ r.habitaciones }}</span><span class="stat-etiqueta">Habitaciones</span></span></a>
+  <a class="card stat" href="{{ url_for('disponibilidad') }}"><span class="stat-icon">✅</span>
+    <span><span class="num">{{ r.disponibles }}</span><span class="stat-etiqueta">Habitaciones disponibles</span></span></a>
+  <a class="card stat" href="{{ url_for('reservas_listar') }}"><span class="stat-icon">📅</span>
+    <span><span class="num">{{ r.reservas_activas }}</span><span class="stat-etiqueta">Reservas activas</span></span></a>
+</div>
+
+<div class="grid3 atajos">
+  <a class="card atajo" href="{{ url_for('huespedes_listar') }}"><span class="icono">👥</span>
+    <h3>Huéspedes</h3><p>Alta, búsqueda, edición y baja con validación de cédula ecuatoriana.</p></a>
+  <a class="card atajo" href="{{ url_for('habitaciones_listar') }}"><span class="icono">🛏️</span>
+    <h3>Habitaciones</h3><p>Gestione tipos, tarifas y estados: disponible, ocupada o mantenimiento.</p></a>
+  <a class="card atajo" href="{{ url_for('disponibilidad') }}"><span class="icono">🔎</span>
+    <h3>Disponibilidad</h3><p>Consulte las habitaciones libres para un rango de fechas.</p></a>
+  <a class="card atajo" href="{{ url_for('reservas_listar') }}"><span class="icono">📅</span>
+    <h3>Reservas</h3><p>Registre y actualice reservas; el sistema impide solapamientos.</p></a>
+</div>
+{% endblock %}
