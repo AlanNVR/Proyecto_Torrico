@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block titulo %}Reservas · Hotel Torrico{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <h2>📅 Reservas</h2>
+  <a class="btn" href="{{ url_for('reserva_crear') }}">+ Nueva reserva</a>
+</div>
+<div class="card buscador"><form method="get" class="fila">
+  <div><input name="codigo" value="{{ codigo }}" placeholder="Consultar por código (ej. RES-0001)…"></div>
+  <div class="fijo"><button>Consultar</button></div>
+</form></div>
+<div class="card tabla-card"><div class="tabla-wrap">
+<table><thead><tr><th>Código</th><th>Huésped</th><th>Hab.</th><th>Entrada</th><th>Salida</th><th>Estado</th><th>Total est.</th><th>Acciones</th></tr></thead><tbody>
+{% for r in reservas %}<tr><td class="celda-numero">{{ r.codigo }}</td><td>{{ r.apellidos }} {{ r.nombres }}</td><td>{{ r.numero }}</td>
+<td>{{ r.fecha_entrada }}</td><td>{{ r.fecha_salida }}</td>
+<td><span class="badge {{ 'b-verde' if r.estado == 'confirmada' else 'b-azul' if r.estado == 'finalizada' else 'b-gris' if r.estado == 'cancelada' else 'b-ambar' }}">{{ r.estado }}</span></td>
+<td>$ {{ '%.2f'|format(r.total_estimado) }}</td>
+<td class="acciones"><a class="btn sec sm" href="{{ url_for('reserva_editar', id_reserva=r.id_reserva) }}">Editar</a>
+<form class="inline" method="post" action="{{ url_for('reserva_eliminar', id_reserva=r.id_reserva) }}"
+ onsubmit="return confirm('¿Eliminar esta reserva?')"><button class="peligro sm">Eliminar</button></form></td></tr>
+{% else %}<tr><td colspan="8" class="vacio"><span class="icono">📅</span>No se encontraron reservas.</td></tr>{% endfor %}
+</tbody></table>
+</div></div>
+{% endblock %}
