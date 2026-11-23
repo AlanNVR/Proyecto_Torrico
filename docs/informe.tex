@@ -1,0 +1,284 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.3cm,headheight=14pt]{geometry}
+\usepackage{xcolor,colortbl,array,tabularx,longtable,booktabs,pdflscape}
+\usepackage{fancyhdr,titlesec,enumitem,listings,needspace,hyperref,graphicx,caption,placeins}
+\definecolor{azul}{HTML}{142B47}
+\definecolor{dorado}{HTML}{E0B45C}
+\definecolor{gris}{HTML}{F3F6F9}
+\hypersetup{colorlinks=true,linkcolor=azul,urlcolor=azul}
+\titleformat{\section}{\Large\bfseries\color{azul}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{azul}}{\thesubsection.}{0.6em}{}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small\textbf{UTEQ} | Ingeniería de Software}\rhead{\small Informe técnico}\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.6pt}
+\setlength{\parskip}{4pt}\emergencystretch=3em
+\renewcommand{\arraystretch}{1.25}
+\setlist{itemsep=1pt,topsep=3pt}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,breakatwhitespace=false,columns=fullflexible,frame=single,
+ backgroundcolor=\color{gris},rulecolor=\color{azul},
+ literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Ó}{{\'O}}1}
+\newcommand{\cab}{\color{white}\bfseries}
+
+\begin{document}
+\begin{titlepage}\centering
+{\bfseries\large UNIVERSIDAD TÉCNICA ESTATAL DE QUEVEDO}\\[2pt]
+FACULTAD DE CIENCIAS DE LA COMPUTACIÓN\\[2pt]
+{\bfseries CARRERA DE INGENIERÍA DE SOFTWARE}\\[2.2cm]
+{\bfseries INFORME TÉCNICO}\\[0.6cm]
+{\Huge\bfseries\color{azul} Sistema de Gestión y\\ Facturación de un Hotel}\\[0.4cm]
+{\large Primera versión funcional --- avance de la semana 4}\\[0.6cm]
+{\color{dorado}\rule{5cm}{2pt}}\\[0.6cm]
+{\large Administración de Base de Datos}\\[1.6cm]
+\begin{tabular}{@{}rl@{}}
+\textbf{Integrantes:} & Arboleda Yanza Francisco Javier\\
+ & Crespo Espinoza Kleber Obed\\
+ & Huilcapi León Denisses Fabiola\\
+ & Villafuerte Rosero Allan Noé\\[6pt]
+\textbf{ORCID:} & 0009-0003-0780-2989\\
+ & 0009-0000-9145-1357\\
+ & 0009-0002-9386-5574\\
+ & 0009-0008-2573-2941\\[6pt]
+\textbf{Docente:} & Cordero Bazurto Jose Steven\\
+\textbf{Curso:} & Quinto semestre --- Paralelo A\\
+\textbf{Actividad:} & Semana 4 --- Desarrollo de la aplicación del proyecto\\
+\textbf{GitHub:} & \url{https://github.com/AlanNVR/Proyecto_Torrico}\\
+\end{tabular}\\[2cm]
+{\bfseries Quevedo -- Ecuador \quad|\quad 2026}
+\end{titlepage}
+
+\tableofcontents\newpage
+
+\section{Introducción}
+El edificio Torrico gestiona sus procesos hoteleros de forma manual. Esto provoca que no siempre se sepa cuántas habitaciones están disponibles, que las tareas diarias del personal no se controlen y que el cierre de mes sea ineficiente por el ajuste manual de cuentas.
+
+Este informe consolida la documentación del proyecto (misión, stakeholders, objetivos, alcance, limitaciones, riesgos y roles de usuarios) y describe la primera versión funcional del sistema: una aplicación web con módulos de huéspedes, habitaciones, disponibilidad y reservas, vinculados a PostgreSQL. Incluye los resultados de 31 pruebas funcionales registrados en el proyecto (P01--P31), capturas de la aplicación, evidencia del entorno en DBeaver, el estado actualizado de requisitos y una revisión de correspondencia entre código, scripts y evidencias.
+
+\section{Documentación consolidada del proyecto}
+\subsection{Misión}
+Centralizar en una base de datos PostgreSQL la información de huéspedes, habitaciones, reservas y facturación del hotel Edificio Torrico, para que el personal conozca en tiempo real qué habitaciones están disponibles, evite reservas duplicadas y pueda cerrar el mes sin ajustes manuales de cuentas.
+
+\subsection{Stakeholders}
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}X@{}}
+\toprule \rowcolor{azul}\cab Stakeholder & \cab Relación con el sistema \\ \midrule
+Propietario y administración del edificio Torrico & Patrocinador funcional. Define las reglas del negocio, supervisa la operación y usa los reportes del cierre mensual. \\
+Personal de recepción y mantenimiento & Usuario operativo. Registra huéspedes y reservas, actualiza el estado de las habitaciones y registra sus labores. \\
+Huéspedes & Usuario final. Consulta la disponibilidad y el estado de su reserva; sus datos personales se almacenan en el sistema. \\
+Responsable del cierre contable mensual & Beneficiario de la facturación y de los reportes; depende de que las facturas y totales sean consistentes. \\
+Servicio de Rentas Internas (SRI) & Entidad externa. Establece las reglas de la facturación electrónica con la que deberá cumplir el módulo de facturación. \\
+Equipo de desarrollo & Diseña, implementa y documenta el sistema durante el semestre. \\
+Docente y UTEQ & Evalúan el proyecto y orientan las decisiones técnicas y documentales. \\ \bottomrule
+\end{tabularx}
+
+\subsection{Objetivos}
+\textbf{Objetivo general.} Desarrollar un sistema de gestión y facturación hotelera para el edificio Torrico sobre PostgreSQL que permita controlar la disponibilidad de habitaciones, las reservas, la facturación y los reportes mensuales.
+
+\textbf{Objetivos específicos.}
+\begin{enumerate}
+\item Diseñar e implementar la estructura de la base de datos en PostgreSQL con claves, restricciones y reglas de integridad que impidan reservas duplicadas y datos inválidos.
+\item Implementar en la primera versión operaciones de gestión de huéspedes, habitaciones y reservas, junto con la consulta de disponibilidad, con validaciones de entrada.
+\item Verificar cada requisito implementado mediante pruebas funcionales que comparen el resultado esperado con el obtenido y comprueben el estado de la base de datos.
+\item Mantener actualizadas la matriz de requisitos, la documentación y el repositorio, con trazabilidad entre requisitos, funcionalidades y evidencias.
+\item Analizar la factibilidad de la conexión con el SRI y de los pagos en línea para planificar su implementación en etapas posteriores.
+\end{enumerate}
+
+\subsection{Alcance}
+\textbf{Dentro del alcance del semestre:} usuarios y seguridad, huéspedes, habitaciones y disponibilidad, reservas, facturación, reportes mensuales y registro de labores del personal.
+
+\textbf{Incluido en la primera versión (esta entrega):} registro, búsqueda, edición y eliminación de huéspedes y habitaciones; consulta de disponibilidad por fechas; creación, búsqueda por código, actualización y eliminación de reservas. El módulo de habitaciones permite modificar el estado, pero todavía no registra el usuario ni la fecha de cada cambio. Los demás módulos siguen planificados según las prioridades definidas en la semana 2.
+
+\textbf{Fuera de alcance:} aplicaciones móviles e integración con plataformas externas de reservas. Los pagos en línea figuraban fuera de la primera versión; tras la observación del docente se incluye su análisis de factibilidad (sección \ref{sec:obs}) y su implementación queda condicionada al avance del proyecto.
+
+\textbf{Supuestos y precondiciones.}
+\begin{itemize}
+\item Las habitaciones y sus tarifas están registradas en la base de datos antes de reservar; también pueden administrarse desde la interfaz.
+\item Un huésped debe estar registrado, con cédula válida, antes de crear una reserva a su nombre.
+\item Las fechas se manejan por noches: la salida de una reserva libera la habitación para una nueva entrada ese mismo día.
+\item La primera versión se prueba con datos ficticios; todavía no hay inicio de sesión.
+\end{itemize}
+
+\subsection{Limitaciones}
+\begin{itemize}
+\item \textbf{Técnicas:} la primera versión no tiene autenticación, roles ni auditoría de quién cambia el estado de una habitación; la validación de cédula se aplica en Python y no consulta el Registro Civil. Todavía es necesario homologar completamente esa validación entre aplicación y base de datos. La facturación electrónica y los pagos en línea siguen pendientes.
+\item \textbf{Temporales:} el desarrollo se limita al semestre y a las entregas semanales, por lo que los módulos se construyen por orden de prioridad.
+\item \textbf{Económicas:} se usan herramientas gratuitas (PostgreSQL, Python, Flask). La firma electrónica para el SRI y una pasarela de pagos pueden implicar costos que el proyecto académico no cubre.
+\item \textbf{De recursos:} equipo de cuatro estudiantes, sin acceso a datos reales del hotel ni a un servidor de producción.
+\end{itemize}
+
+\needspace{10\baselineskip}
+\subsection{Riesgos potenciales}
+\begin{longtable}{@{}p{0.6cm}p{3.5cm}p{4.9cm}p{5.6cm}@{}}
+\toprule \rowcolor{azul}\cab N.º & \cab Riesgo & \cab Consecuencia & \cab Medida de prevención o mitigación \\ \midrule \endhead
+R1 & Reservas dobles de una misma habitación por solicitudes simultáneas & El hotel confirma dos huéspedes para la misma habitación y fechas; pérdida de confianza. & Restricción \texttt{EXCLUDE} en PostgreSQL, transacciones y prueba de concurrencia (P21), ya implementadas. \\
+R2 & Datos de huéspedes incorrectos o duplicados & Facturas con datos erróneos y reservas asociadas a la persona equivocada. & Validación de cédula (módulo 10), correo y teléfono en Python; clave única en PostgreSQL. Pendiente: completar las restricciones de validación en el SQL. \\
+R3 & Incumplimiento de la normativa de facturación electrónica del SRI & Facturas no autorizadas y problemas tributarios del hotel. & Estudiar la ficha técnica, aislar el módulo de facturación y probar primero en el ambiente de pruebas del SRI. \\
+R4 & Pérdida de datos por falta de respaldos o fallo del servidor & Pérdida de reservas y facturas; imposibilidad de cerrar el mes. & Copias diarias con \texttt{pg\_dump} y prueba periódica de restauración (RNF-05). \\
+R5 & Acceso no autorizado a datos personales de los huéspedes & Exposición de información sensible e incumplimiento de la normativa de protección de datos personales. & Autenticación, contraseñas con hash, control por rol (RF-06, RNF-01) y almacenar solo los datos necesarios. \\
+R6 & Retraso por la dependencia entre módulos y el tiempo limitado del semestre & Entregas incompletas en facturación y reportes. & Priorización por módulos, alcance por etapas, repositorio con commits frecuentes. \\
+R7 & Resistencia del personal al pasar del método manual al sistema & Uso parcial del sistema y datos desactualizados. & Interfaz simple (RNF-04), capacitación breve y pruebas de usabilidad con el personal. \\ \bottomrule
+\end{longtable}
+
+\subsection{Roles de usuarios involucrados}
+\begin{tabularx}{\textwidth}{@{}p{2.5cm}X p{3.4cm}@{}}
+\toprule \rowcolor{azul}\cab Rol & \cab Actividades dentro del sistema & \cab Disponible en esta versión \\ \midrule
+Administrador & Registrar y consultar huéspedes; consultar el estado de las reservas; administrar usuarios y roles; emitir facturas; generar reportes mensuales; supervisar las labores del personal. & Huéspedes, habitaciones, disponibilidad y reservas (sin inicio de sesión). \\
+Personal & Registrar huéspedes y reservas; consultar la disponibilidad; registrar el estado de las habitaciones; registrar las labores realizadas. & Huéspedes, habitaciones, disponibilidad y reservas. \\
+Huésped & Consultar la disponibilidad de habitaciones y el estado de su reserva por código. & Consulta de disponibilidad y de reserva por código. \\ \bottomrule
+\end{tabularx}
+
+\section{Entorno de desarrollo y arquitectura}
+La aplicación es un sistema web de tres capas: interfaz HTML (plantillas Jinja2), lógica en Flask y base de datos PostgreSQL.
+\begin{center}\begin{tabular}{@{}ll@{}}\toprule \rowcolor{azul}\cab Componente & \cab Tecnología \\ \midrule
+Lenguaje & Python 3.10 o superior \\ Framework web & Flask 3 \\ Controlador PostgreSQL & psycopg 3 \\ Gestor de base de datos & PostgreSQL 14 o superior (extensión \texttt{btree\_gist}) \\ Control de versiones & Git y GitHub \\ Documentación & \LaTeX\ \\ \bottomrule\end{tabular}\end{center}
+
+La conexión se configura con las variables de entorno \texttt{DB\_HOST}, \texttt{DB\_PORT}, \texttt{DB\_NAME}, \texttt{DB\_USER} y \texttt{DB\_PASSWORD} (módulo \texttt{app/db.py}). El código de la página de inicio realiza consultas de totales en PostgreSQL; las capturas muestran información cargada en la interfaz. El directorio \texttt{tests/} conserva resultados de una ejecución que informa 31 pruebas aprobadas. En esta actualización documental no se repitió la ejecución contra el servidor PostgreSQL. Todas las consultas usan parámetros (\texttt{\%s}) y nunca concatenan texto ingresado por el usuario.
+
+\section{Diseño de la base de datos}
+El archivo \texttt{database/01\_schema.sql} declara tres tablas relacionadas; el script \texttt{02\_datos\_prueba.sql} agrega seis habitaciones, tres huéspedes y dos reservas iniciales. Las fechas iniciales de reserva se calculan a partir de \texttt{CURRENT\_DATE}, por lo que varían con el día de ejecución.
+
+\begin{center}\begin{tabularx}{\textwidth}{@{}p{2.4cm}XX@{}}\toprule \rowcolor{azul}\cab Tabla & \cab Campos principales & \cab Reglas incluidas en el script actual \\ \midrule
+\texttt{habitacion} & Identificador, número, tipo, capacidad, tarifa, estado & Clave primaria y número único. La validación de tipo, capacidad, tarifa y estado existe en la aplicación, no como \texttt{CHECK} en el SQL suministrado. \\
+\texttt{huesped} & Identificador, cédula, nombres, apellidos, correo, teléfono & Clave primaria y cédula única. La comprobación de formato y dígito verificador se realiza en Python. \\
+\texttt{reserva} & Código, huésped, habitación, fechas, estado & Claves foráneas; \texttt{CHECK} de fechas; restricción GiST \texttt{reserva\_sin\_solape} para reservas pendientes o confirmadas. \\ \bottomrule\end{tabularx}\end{center}
+
+Cada huésped puede tener varias reservas, y cada habitación puede ser reservada en fechas diferentes. La restricción \texttt{EXCLUDE USING gist} combina el identificador de habitación con intervalos \texttt{daterange(...,'[)')}; esta última notación permite usar como entrada el mismo día de salida de una reserva anterior.
+
+\textbf{Observación de consistencia:} el archivo de evidencias PostgreSQL existente describe un esquema más restrictivo, con una función \texttt{es\_cedula\_valida}, comprobaciones de formato y una restricción de solapamiento llamada \texttt{no\_solapamiento}. Esas definiciones \emph{no coinciden} con el archivo \texttt{01\_schema.sql} de la semana 4. Las evidencias adjuntas muestran restricciones más detalladas que las visibles en \texttt{01\_schema.sql}; por ello conviene homologar ambos archivos para mantener una documentación completamente consistente (anexo~\ref{sec:evid}).
+
+\section{Funcionalidades implementadas}
+\begin{tabularx}{\textwidth}{@{}p{2.7cm}p{1.7cm}X@{}}\toprule \rowcolor{azul}\cab Módulo & \cab Requisito & \cab Operaciones y validaciones \\ \midrule
+Huéspedes & RF-01 & Registrar, consultar, buscar por cédula o nombres, editar y eliminar; comprueba cédula ecuatoriana, correo y teléfono. Protege la eliminación de huéspedes vinculados a reservas. \\
+Habitaciones & RF-03 & Registrar, buscar, editar y eliminar; número único, selección de tipo, capacidad de 1 a 10, tarifa positiva no mayor a 9999,99 y estado disponible, ocupada o mantenimiento. Protege la eliminación de habitaciones con reservas. \\
+Disponibilidad & RF-02 & Consultar habitaciones para un rango de entrada y salida. Excluye mantenimientos y reservas pendientes o confirmadas que se solapen. La consulta no excluye por sí sola el estado manual ``ocupada'' si no hay reserva activa. \\
+Reservas & RF-04, RF-05 & Registrar, buscar por código, editar fechas/estado y eliminar. Genera códigos \texttt{RES-0001} y siguientes, valida fechas, huésped, habitación y solapamientos. \\ \bottomrule\end{tabularx}
+
+\subsection{Validaciones de reservas y habitaciones}
+Las reglas de negocio para crear reservas consideran: (1) salida posterior a entrada; (2) entrada no anterior al día de ejecución; (3) estadía máxima de 30 noches; (4) huésped registrado; (5) habitación existente y fuera de mantenimiento; y (6) ausencia de reserva pendiente o confirmada superpuesta. El registro emplea transacciones y la restricción \texttt{EXCLUDE}; una segunda solicitud concurrente no debe quedar duplicada.
+
+Al editar reservas activas, el código permite conservar o establecer fechas pasadas y valida solapamientos; las reservas canceladas o finalizadas se validan sin bloquear el calendario. Para habitaciones, la aplicación valida el número, tipo, capacidad, tarifa y estado mediante \texttt{validar\_habitacion}. Todavía no guarda quién efectuó cada modificación ni cuándo se realizó.
+
+\begin{landscape}
+\section{Integración y pruebas con PostgreSQL}
+Para cada requisito implementado se ejecutó al menos una prueba funcional con el script \texttt{tests/pruebas\_funcionales.py}. Cada prueba envía la solicitud a la aplicación, lee el mensaje de la interfaz y consulta PostgreSQL para confirmar el cambio. Los archivos \texttt{tests/resultados\_pruebas.json} y \texttt{.md} registran \textbf{31 de 31 pruebas aprobadas}: las P01--P25 cubren los módulos implementados y las P26--P31 cubren habitaciones. Se presenta este resultado como un \emph{registro suministrado por el equipo}; no se ha ejecutado nuevamente la suite durante la revisión documental.
+
+{\footnotesize\setlength{\tabcolsep}{2pt}\renewcommand{\arraystretch}{1.08}\input{tabla_pruebas.tex}}
+\normalsize
+\end{landscape}
+
+La prueba P21 documenta dos solicitudes concurrentes para la misma habitación: solo una reserva se registra. Las pruebas P26--P31 documentan altas, validaciones, actualizaciones, bajas y protección referencial del módulo de habitaciones. Las evidencias SQL del anexo \ref{sec:evid} complementan el resultado de las pruebas y permiten revisar la estructura y los registros observados en PostgreSQL.
+
+\section{Evidencias visuales de la aplicación}\label{sec:capturas}
+Las siguientes capturas corresponden a pantallas del sistema web facilitadas para documentar la semana 4. Permiten observar la interfaz, las listas y los controles disponibles; por sí solas no demuestran que cada acción haya sido ejecutada, por lo que se complementan con los registros P01--P31.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.94\textwidth,height=7.5cm,keepaspectratio]{imagenes/01_inicio.jpg}
+\caption{Panel inicial. Se visualizan tres huéspedes, siete habitaciones, seis identificadas como disponibles y cuatro reservas activas en ese momento.}\label{fig:inicio}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.94\textwidth,height=7.5cm,keepaspectratio]{imagenes/02_huespedes.jpg}
+\caption{Módulo de huéspedes (RF-01): consulta, búsqueda y controles para registrar, editar y eliminar.}\label{fig:huespedes}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.94\textwidth,height=7.5cm,keepaspectratio]{imagenes/03_habitaciones.jpg}
+\caption{Módulo de habitaciones (RF-03): siete habitaciones y estados visibles, incluyendo la habitación 301 y la 203 en mantenimiento.}\label{fig:habitaciones}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.94\textwidth,height=7.5cm,keepaspectratio]{imagenes/04_disponibilidad.jpg}
+\caption{Formulario de consulta de disponibilidad (RF-02). No se incluyen resultados de una consulta en esta captura.}\label{fig:disponibilidad}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.94\textwidth,height=7.5cm,keepaspectratio]{imagenes/05_reservas.jpg}
+\caption{Módulo de reservas (RF-04 y RF-05): búsqueda por código, estado, fechas, total estimado y acciones.}\label{fig:reservas}
+\end{figure}
+\FloatBarrier
+
+\textbf{Correspondencia con los datos de prueba.} El script de carga crea seis habitaciones; la séptima, identificada como 301 en la captura, corresponde a una habitación adicional. Las fechas mostradas por la aplicación y las almacenadas en la base pueden variar entre ejecuciones, pero el script de datos utiliza \texttt{CURRENT\_DATE} y el archivo de pruebas genera fechas relativas al día de ejecución. Por ello, las diferencias entre dos ejecuciones en días distintos no deben interpretarse automáticamente como un fallo de fechas.
+
+\section{Estado actualizado de los requisitos}
+\begin{longtable}{@{}p{1.4cm}p{2.7cm}p{5.1cm}p{2.6cm}@{}}\toprule \rowcolor{azul}\cab Req. & \cab Estado & \cab Funcionalidad correspondiente & \cab Evidencia \\ \midrule \endhead
+RF-01 & Funcional & CRUD de huéspedes, búsqueda y validaciones (\texttt{/huespedes}). & P01--P07; fig.~\ref{fig:huespedes} \\
+RF-02 & Funcional & Consulta de disponibilidad por fechas, con las limitaciones indicadas. & P09--P11, P13; fig.~\ref{fig:disponibilidad} \\
+RF-03 & En desarrollo & CRUD y cambios de estado de habitaciones implementados; falta registrar usuario, fecha y hora de los cambios. & P26--P31; fig.~\ref{fig:habitaciones} \\
+RF-04 & Funcional & CRUD de reservas, validación de fechas y solapamientos. & P12, P14--P23, P25; fig.~\ref{fig:reservas} \\
+RF-05 & Funcional & Consulta por código de reserva en el listado. & P24; fig.~\ref{fig:reservas} \\
+RF-06 & Pendiente & Autenticación, usuarios y roles. & --- \\
+RF-07 & Pendiente & Facturación electrónica, conexión con el SRI. & Sección~\ref{sec:obs} \\
+RF-08 & Pendiente & Reportes mensuales. & --- \\
+RF-09 & Pendiente & Registro de labores del personal. & --- \\
+RNF-01 & En desarrollo & Consultas parametrizadas; faltan autenticación y control de acceso. & P08 \\
+RNF-02 & Pendiente & Prueba de rendimiento de 10\,000 reservas. & --- \\
+RNF-03 & En desarrollo & Relaciones y \texttt{EXCLUDE} de reservas; falta completar otras restricciones del esquema. & P21; anexo~\ref{sec:evid} \\
+RNF-04 & Pendiente & Evaluación de usabilidad con usuarios reales. & --- \\
+RNF-05 & Pendiente & Respaldos automatizados. & --- \\
+RNF-06 & Pendiente & Pruebas documentadas en Chrome, Firefox y Edge. & Sección~\ref{sec:obs} \\ \bottomrule
+\end{longtable}
+
+\section{Atención a las observaciones del docente}\label{sec:obs}
+\begin{enumerate}
+\item \textbf{Validaciones al apartar una habitación.} Se redefinieron en la sección 5.1 y se verificaron con las pruebas P12 a P23.
+\item \textbf{Navegadores.} El requisito RNF-06 se precisa así: las funciones principales se probarán sin errores en Google Chrome, Mozilla Firefox y Microsoft Edge, en las dos últimas versiones estables de cada uno, sobre el sistema operativo del equipo. Resultados por completar al ejecutar la prueba:
+\begin{center}\begin{tabular}{@{}llll@{}}\toprule \rowcolor{azul}\cab Navegador & \cab Versión probada & \cab Sistema operativo & \cab Resultado \\ \midrule
+Google Chrome & por verificar & por verificar & por verificar \\ Mozilla Firefox & por verificar & por verificar & por verificar \\ Microsoft Edge & por verificar & por verificar & por verificar \\ \bottomrule\end{tabular}\end{center}
+\item \textbf{Validación de cédula.} Se implementó el algoritmo módulo 10 en la aplicación (\texttt{app/validators.py}). El archivo SQL de la semana 4 todavía no incorpora la función homóloga ni su restricción, a diferencia de las evidencias suministradas. Reglas: 10 dígitos; los dos primeros corresponden a la provincia (01 a 24 o 30); el tercero es menor que 6; los nueve primeros dígitos se multiplican por 2,1,2,1,2,1,2,1,2 restando 9 si el producto supera 9; el dígito verificador es $(10 - (\mathrm{suma} \bmod 10)) \bmod 10$. Comprueba la estructura, no la existencia de la persona.
+\item \textbf{Conexión con el SRI.} La facturación electrónica funciona con comprobantes en XML firmados con la firma electrónica del emisor, que se envían a los servicios web de recepción y de autorización del SRI; existe un ambiente de pruebas y otro de producción. El flujo previsto para RF-07 es: (1) generar el XML de la factura según la ficha técnica y calcular la clave de acceso de 49 dígitos con módulo 11; (2) firmarlo; (3) enviarlo a recepción; (4) consultar la autorización y guardar el número en PostgreSQL; (5) generar el RIDE en PDF. Para probar se requiere activar el ambiente de pruebas con el RUC del emisor, trámite en línea sin costo~[3]. Se implementará en una etapa posterior, aislado en su propio módulo.
+\item \textbf{Pagos en línea.} Se requiere una pasarela de pagos con ambiente de pruebas. Flujo previsto: crear la orden de pago por el monto de la factura o reserva, redirigir al huésped a la pasarela, recibir el resultado por redirección o notificación y registrarlo en una tabla \texttt{pago} que actualice la reserva. Las opciones a evaluar en el mercado ecuatoriano incluyen PayPhone y Datafast, según sus condiciones y su documentación. Los pagos pasan de ``fuera de alcance'' a ``análisis realizado, implementación condicionada''.
+\end{enumerate}
+
+\section{Dificultades técnicas y decisiones adoptadas}
+\begin{itemize}
+\item \textbf{Evitar reservas dobles.} Verificar la disponibilidad solo en la aplicación deja una ventana de error cuando dos usuarios reservan a la vez. Decisión: añadir una restricción \texttt{EXCLUDE} con rangos de fechas (extensión \texttt{btree\_gist}) y capturar su error para mostrar un mensaje claro.
+\item \textbf{Fechas de salida y entrada.} Para no bloquear la habitación el día de salida, los rangos se tratan como semiabiertos (\texttt{'[)'}); así una reserva puede empezar el día que termina otra (P10, P15).
+\item \textbf{Cédulas válidas.} El módulo Python comprueba el dígito verificador antes de registrar el huésped. Se identificó como pendiente trasladar y documentar el mismo control en el script de PostgreSQL, de manera que aplicación y base de datos mantengan reglas equivalentes.
+\item \textbf{Integridad al eliminar.} Las claves foráneas impiden borrar un huésped o habitación con reservas; la aplicación traduce el error en un mensaje comprensible (P07).
+\item \textbf{Alcance.} Además de huéspedes, disponibilidad y reservas, se añadió CRUD de habitaciones con sus validaciones y las pruebas P26--P31. La auditoría de cambios de estado, usuarios, SRI y pagos se dejaron para etapas posteriores.
+\item \textbf{Reproducibilidad del esquema.} La base de datos se crea por separado y el archivo \texttt{01\_schema.sql} se ejecuta dentro de ella. El README establece el procedimiento de configuración y distingue las operaciones de instalación de las pruebas que reinician tablas.
+\item \textbf{Configuración.} El módulo \texttt{app/db.py} utiliza las variables de entorno \texttt{DB\_USER} y \texttt{DB\_PASSWORD} para mantener las credenciales fuera del repositorio.
+\end{itemize}
+
+\section{Conclusiones}
+\begin{enumerate}
+\item La primera versión funcional del proyecto incorpora la gestión de huéspedes, habitaciones, disponibilidad y reservas mediante una aplicación web conectada a PostgreSQL.
+\item Los archivos de resultados proporcionados registran 31 pruebas aprobadas, incluidas seis nuevas para el requisito RF-03. Este informe distingue ese registro del proceso de verificación independiente, que no se repitió durante su actualización.
+\item El esquema actual conserva claves primarias, unicidad, claves foráneas y una restricción GiST contra reservas superpuestas; además, requiere homologar algunas validaciones complementarias para que la documentación y los scripts mantengan plena consistencia técnica.
+\item Las capturas de la aplicación y la evidencia obtenida en DBeaver permiten documentar el funcionamiento observable del sistema y vincular la interfaz con los requisitos implementados. Permanecen pendientes autenticación, auditoría de cambios, facturación SRI, reportes, labores del personal y pruebas complementarias de navegadores y respaldos.
+\end{enumerate}
+
+\appendix
+\section{Evidencias de PostgreSQL}\label{sec:evid}
+En esta carpeta se adjunta el archivo \texttt{evidencias\_postgresql.txt}, que contiene salidas de PostgreSQL con estructura de tablas, contenido de \texttt{reserva} y mensajes de rechazo por reglas de integridad. Además, la figura~\ref{fig:dbeaver} muestra la base \texttt{hotel\_torrico} abierta en DBeaver, con las tablas principales y el resultado de una consulta a \texttt{reserva}. Estas evidencias respaldan la conexión del sistema con PostgreSQL y la existencia de datos de prueba en el entorno de trabajo.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.98\textwidth,height=9.2cm,keepaspectratio]{imagenes/06_dbeaver.png}
+\caption{Evidencia en DBeaver del entorno \texttt{hotel\_torrico}: tablas \texttt{habitacion}, \texttt{huesped} y \texttt{reserva}, con consulta ejecutada sobre \texttt{reserva}.}
+\label{fig:dbeaver}
+\end{figure}
+\FloatBarrier
+
+\textbf{Observaciones de consistencia entre archivos:}
+\begin{itemize}
+\item El archivo de evidencias menciona \texttt{es\_cedula\_valida} y varios \texttt{CHECK}; el archivo \texttt{01\_schema.sql} visible en el proyecto debe revisarse para que ambas evidencias mantengan la misma definición de reglas.
+\item El archivo de evidencias utiliza el nombre \texttt{no\_solapamiento}; el script de base de datos debe homologarse si se desea conservar la misma nomenclatura en toda la documentación.
+\item Las fechas de ejemplo pueden cambiar porque el cargador y la suite de pruebas dependen de la fecha de ejecución.
+\end{itemize}
+
+\textbf{Síntesis del archivo \texttt{evidencias\_postgresql.txt}:}
+\begin{lstlisting}
+huesped_cedula_check CHECK (es_cedula_valida(cedula::text))
+no_solapamiento EXCLUDE USING gist (...)
+ERROR: conflicting key value violates exclusion constraint
+ERROR: new row for relation "huesped" violates check constraint
+\end{lstlisting}
+
+El registro íntegro de tablas, índices, datos y errores está disponible en el archivo \texttt{evidencias\_postgresql.txt}, incluido en esta carpeta \texttt{docs/}. Junto con la captura de DBeaver, este material sirve como evidencia de apoyo para la documentación técnica de la primera versión funcional del proyecto.
+
+\section*{Referencias}
+\addcontentsline{toc}{section}{Referencias}
+\begin{enumerate}[label={[\arabic*]}]
+\item PostgreSQL Global Development Group, ``PostgreSQL Documentation.'' [En línea]. Disponible: \url{https://www.postgresql.org/docs/}
+\item A. Silberschatz, H. F. Korth y S. Sudarshan, \emph{Database System Concepts}, 7.ª ed. Nueva York, NY, EE.\,UU.: McGraw-Hill, 2019.
+\item Servicio de Rentas Internas, ``Autorización en ambientes de pruebas de comprobantes electrónicos.'' [En línea]. Disponible: \url{https://www.gob.ec/sri/tramites/autorizacion-ambientes-pruebas-comprobantes-electronicos} (consultado el 21 de nov. de 2026).
+\end{enumerate}
+\end{document}
