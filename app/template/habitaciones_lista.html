@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block titulo %}Habitaciones · Hotel Torrico{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <h2>🛏️ Habitaciones</h2>
+  <a class="btn" href="{{ url_for('habitacion_crear') }}">+ Nueva habitación</a>
+</div>
+<div class="card buscador"><form method="get" class="fila">
+  <div><input name="q" value="{{ q }}" placeholder="Buscar por número o tipo (ej. 101, suite)…"></div>
+  <div class="fijo"><button>Buscar</button></div>
+</form></div>
+<div class="card tabla-card"><div class="tabla-wrap">
+<table><thead><tr><th>Número</th><th>Tipo</th><th>Capacidad</th><th>Tarifa por noche</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+{% for h in habitaciones %}<tr><td class="celda-numero">{{ h.numero }}</td><td>{{ h.tipo|capitalize }}</td>
+<td>{{ h.capacidad }} {{ 'persona' if h.capacidad == 1 else 'personas' }}</td>
+<td>$ {{ '%.2f'|format(h.tarifa_noche) }}</td>
+<td><span class="badge {{ 'b-verde' if h.estado == 'disponible' else 'b-rojo' if h.estado == 'mantenimiento' else 'b-ambar' }}">{{ h.estado }}</span></td>
+<td class="acciones"><a class="btn sec sm" href="{{ url_for('habitacion_editar', id_habitacion=h.id_habitacion) }}">Editar</a>
+<form class="inline" method="post" action="{{ url_for('habitacion_eliminar', id_habitacion=h.id_habitacion) }}"
+ onsubmit="return confirm('¿Eliminar esta habitación?')"><button class="peligro sm">Eliminar</button></form></td></tr>
+{% else %}<tr><td colspan="6" class="vacio"><span class="icono">🛏️</span>No hay habitaciones registradas. Agregue la primera con el botón «Nueva habitación».</td></tr>{% endfor %}
+</tbody></table>
+</div></div>
+{% endblock %}
