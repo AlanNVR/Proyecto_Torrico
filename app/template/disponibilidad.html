@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block titulo %}Disponibilidad · Hotel Torrico{% endblock %}
+{% block contenido %}
+<div class="page-head"><h2>🔎 Consultar disponibilidad</h2></div>
+<div class="card"><form method="get" class="fila">
+  <div><label>Entrada</label><input type="date" name="entrada" value="{{ entrada }}" required></div>
+  <div><label>Salida</label><input type="date" name="salida" value="{{ salida }}" required></div>
+  <div class="fijo" style="align-self:end"><button>Consultar</button></div></form></div>
+{% if libres is not none %}
+<div class="card tabla-card"><div class="tabla-wrap">
+<table><thead><tr><th>Habitación</th><th>Tipo</th><th>Capacidad</th><th>Tarifa por noche</th></tr></thead><tbody>
+{% for h in libres %}<tr><td>{{ h.numero }}</td><td>{{ h.tipo|capitalize }}</td><td>{{ h.capacidad }}</td><td>$ {{ '%.2f'|format(h.tarifa_noche) }}</td></tr>
+{% else %}<tr><td colspan="4" class="vacio"><span class="icono">🚪</span>No hay habitaciones libres en ese rango.</td></tr>{% endfor %}
+</tbody></table>
+</div></div>
+<p class="nota">{{ libres|length }} habitación(es) libre(s) del {{ entrada }} al {{ salida }}.</p>
+{% endif %}{% endblock %}
