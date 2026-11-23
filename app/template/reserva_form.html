@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block titulo %}{{ 'Editar' if editar else 'Nueva' }} reserva · Hotel Torrico{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <h2>{{ '✏️ Editar' if editar else '📅 Nueva' }} reserva</h2>
+  <a class="btn sec" href="{{ url_for('reservas_listar') }}">← Volver</a>
+</div>
+<div class="card"><form method="post">
+ {% if not editar %}
+ <label>Huésped</label><select name="id_huesped" required><option value="">— seleccione —</option>
+ {% for g in huespedes %}<option value="{{ g.id_huesped }}" {{ 'selected' if r.get('id_huesped')|string == g.id_huesped|string }}>{{ g.cedula }} — {{ g.apellidos }} {{ g.nombres }}</option>{% endfor %}</select>
+ <label>Habitación</label><select name="id_habitacion" required><option value="">— seleccione —</option>
+ {% for h in habitaciones %}<option value="{{ h.id_habitacion }}" {{ 'selected' if r.get('id_habitacion')|string == h.id_habitacion|string }}>{{ h.numero }} — {{ h.tipo }} (${{ h.tarifa_noche }}){{ ' · mantenimiento' if h.estado == 'mantenimiento' }}</option>{% endfor %}</select>
+ {% endif %}
+ <div class="fila"><div><label>Entrada</label><input type="date" name="fecha_entrada" value="{{ r.get('fecha_entrada') or '' }}" required></div>
+ <div><label>Salida</label><input type="date" name="fecha_salida" value="{{ r.get('fecha_salida') or '' }}" required></div></div>
+ {% if editar %}<label>Estado</label><select name="estado">
+ {% for e in estados %}<option value="{{ e }}" {{ 'selected' if r.get('estado') == e }}>{{ e|capitalize }}</option>{% endfor %}</select>{% endif %}
+ <div class="acciones-forma"><button>Guardar</button>
+  <a class="btn sec" href="{{ url_for('reservas_listar') }}">Cancelar</a></div>
+</form></div>
+{% endblock %}
