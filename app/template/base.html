@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}Hotel Torrico{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}"></head>
+<body>
+<header class="cabecera">
+  <div class="cabecera-inner">
+    <a class="marca" href="{{ url_for('inicio') }}">
+      <span class="marca-logo">🏨</span>
+      <span><strong>Hotel Edificio Torrico</strong><small>Gestión y facturación</small></span>
+    </a>
+    <nav>{% set ep = request.endpoint %}
+      <a href="{{ url_for('inicio') }}" class="{{ 'activo' if ep == 'inicio' }}">Inicio</a>
+      <a href="{{ url_for('huespedes_listar') }}" class="{{ 'activo' if ep and ep.startswith('huesped') }}">Huéspedes</a>
+      <a href="{{ url_for('habitaciones_listar') }}" class="{{ 'activo' if ep and ep.startswith('habitacion') }}">Habitaciones</a>
+      <a href="{{ url_for('disponibilidad') }}" class="{{ 'activo' if ep == 'disponibilidad' }}">Disponibilidad</a>
+      <a href="{{ url_for('reservas_listar') }}" class="{{ 'activo' if ep and ep.startswith('reserva') }}">Reservas</a>
+    </nav>
+  </div>
+</header>
+<main>
+{% with mensajes = get_flashed_messages(with_categories=true) %}
+ {% for cat, m in mensajes %}<div class="msg {{ cat }}">{{ m }}</div>{% endfor %}
+{% endwith %}
+{% block contenido %}{% endblock %}
+</main>
+<footer class="pie">Hotel Edificio Torrico · Proyecto integrador — Administración de Base de Datos (UTEQ)</footer>
+</body></html>
