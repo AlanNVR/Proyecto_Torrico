@@ -1,0 +1,14 @@
+# Entorno virtual de Python
+.venv/
+
+# Archivos temporales de Python
+__pycache__/
+*.py[cod]
+
+# Variables de entorno y credenciales
+.env
+.env.*
+
+# Respaldos de la base de datos
+*.dump
+*.backup
