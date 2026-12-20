@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Alquileres mensuales · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Alquileres mensuales{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>Alquileres mensuales</h1><p>Registra los períodos de arrendamiento y sus renovaciones.</p></div></div>
+<div class="card">
+  <h2 class="card-title">Nuevo alquiler</h2>
+  <form method="post" action="{{ url_for('alquiler_crear') }}" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <div class="field"><label for="alquiler-huesped">Huésped</label><select id="alquiler-huesped" name="id_huesped" required><option value="">Seleccionar huésped</option>{% for h in huespedes %}<option value="{{ h.id_huesped }}">{{ h.apellidos }} {{ h.nombres }} · {{ h.cedula }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="alquiler-habitacion">Habitación</label><select id="alquiler-habitacion" name="id_habitacion" required><option value="">Seleccionar habitación</option>{% for h in habitaciones if h.estado != 'mantenimiento' %}<option value="{{ h.id_habitacion }}">{{ h.numero }} · {{ h.tipo|capitalize }} · {{ h.estado }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="alquiler-entrada">Inicio</label><input id="alquiler-entrada" type="date" name="entrada" value="{{ hoy }}" required></div>
+    <div class="field"><label for="alquiler-salida">Vencimiento</label><input id="alquiler-salida" type="date" name="salida" required></div>
+    <div class="field"><label for="alquiler-tarifa">Tarifa mensual (USD)</label><input id="alquiler-tarifa" type="number" name="tarifa" min=".01" step=".01" required></div>
+    <div class="field"><button type="submit" class="btn-dorado">Registrar alquiler</button></div>
+  </form>
+</div>
+<div class="card" style="margin-top:1rem">
+  <h2 class="card-title">Alquileres registrados</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Habitación</th><th>Huésped</th><th>Inicio</th><th>Vencimiento</th><th>Tarifa mensual</th><th>Estado</th><th>Renovar</th></tr></thead>
+    <tbody>
+    {% for a in alquileres %}
+    <tr><td>{{ a.numero }}</td><td>{{ a.nombres }} {{ a.apellidos }}</td><td>{{ a.entrada|fecha_corta }}</td><td>{{ a.salida|fecha_corta }}</td><td>${{ '%.2f'|format(a.tarifa) }}</td>
+    <td><span class="badge {{ 'disponible' if a.activo and a.salida > hoy else 'mantenimiento' }}">{{ 'Vigente' if a.activo and a.salida > hoy else 'Vencido' }}</span></td>
+    <td>{% if a.activo %}<form method="post" action="{{ url_for('alquiler_renovar', id_alquiler=a.id_alquiler) }}" class="acciones-inline"><input type="hidden" name="csrf" value="{{ token_csrf() }}"><input type="date" name="salida" aria-label="Nuevo vencimiento" min="{{ a.salida }}" required><button class="btn-outline">Renovar</button></form>{% endif %}
+    <form method="post" action="{{ url_for('alquiler_cobrar', id_alquiler=a.id_alquiler) }}" class="acciones-inline"><input type="hidden" name="csrf" value="{{ token_csrf() }}"><input type="month" name="periodo" aria-label="Mes a cobrar" required><select name="metodo" aria-label="Método de cobro" required><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option></select><button class="btn-outline">Cobrar mes</button></form></td></tr>
+    {% else %}<tr><td colspan="7">Todavía no hay alquileres registrados.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div class="card" style="margin-top:1rem"><h2 class="card-title">Cobros mensuales registrados</h2>
+<div class="table-wrap"><table><thead><tr><th>Contrato</th><th>Período</th><th>Monto</th><th>Método</th></tr></thead><tbody>
+{% for c in cobros %}<tr><td>#{{ c.id_alquiler }}</td><td>{{ c.periodo.strftime('%m/%Y') }}</td><td>${{ '%.2f'|format(c.monto) }}</td><td>{{ c.metodo|capitalize }}</td></tr>{% else %}<tr><td colspan="4">Sin cobros registrados.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

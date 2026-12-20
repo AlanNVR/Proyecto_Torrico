@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión · Hotel Edificio Torrico</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="logo-box vino">ET</div>
+      <div>
+        <strong>HOTEL EDIFICIO TORRICO</strong>
+        <small>PANEL DE ADMINISTRACIÓN</small>
+      </div>
+    </div>
+
+    <h1>Iniciar sesión</h1>
+    <p class="login-sub">Ingresa tus credenciales de recepción o administración.</p>
+
+    {% with mensajes = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in mensajes %}
+        <div class="msg {{ cat }}">{{ m }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <form method="post" class="login-form">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <div class="field">
+        <label for="nombre_usuario">Usuario</label>
+        <input id="nombre_usuario" name="nombre_usuario" value="{{ usuario or '' }}" required autofocus placeholder="Ej. rtorrico">
+      </div>
+      <div class="field">
+        <label for="clave">Contraseña</label>
+        <input id="clave" type="password" name="clave" required placeholder="••••••••">
+      </div>
+      <button class="btn-dorado" type="submit" style="width: 100%; margin-top: .5rem;">Entrar al panel</button>
+    </form>
+
+    <div class="login-back">
+      <a href="{{ url_for('sitio_publico') }}"><span class="icono" data-icono="volver" aria-hidden="true"></span> Volver al sitio público</a>
+    </div>
+  </div>
+</body>
+</html>

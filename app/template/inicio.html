@@ -1,35 +1,137 @@
-{% extends "base.html" %}{% block titulo %}Inicio · Hotel Torrico{% endblock %}
+{% extends "base.html" %}
+{% block titulo %}Dashboard · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Dashboard{% endblock %}
+
 {% block contenido %}
-<section class="card hero">
-  <h2>Panel de gestión</h2>
-  <p>Registre huéspedes, administre las habitaciones y controle las reservas con
-     validaciones de negocio conectadas a PostgreSQL.</p>
-  <div class="acciones">
-    <a class="btn" href="{{ url_for('reserva_crear') }}">+ Nueva reserva</a>
-    <a class="btn claro" href="{{ url_for('habitacion_crear') }}">+ Nueva habitación</a>
-    <a class="btn claro" href="{{ url_for('huesped_crear') }}">+ Nuevo huésped</a>
+<div class="page-head">
+  <div>
+    <h1>Resumen del hotel</h1>
+    <p>Consulta el estado operativo y la actividad reciente.</p>
   </div>
-</section>
-
-<div class="grid3">
-  <a class="card stat" href="{{ url_for('huespedes_listar') }}"><span class="stat-icon">👥</span>
-    <span><span class="num">{{ r.huespedes }}</span><span class="stat-etiqueta">Huéspedes registrados</span></span></a>
-  <a class="card stat" href="{{ url_for('habitaciones_listar') }}"><span class="stat-icon">🛏️</span>
-    <span><span class="num">{{ r.habitaciones }}</span><span class="stat-etiqueta">Habitaciones</span></span></a>
-  <a class="card stat" href="{{ url_for('disponibilidad') }}"><span class="stat-icon">✅</span>
-    <span><span class="num">{{ r.disponibles }}</span><span class="stat-etiqueta">Habitaciones disponibles</span></span></a>
-  <a class="card stat" href="{{ url_for('reservas_listar') }}"><span class="stat-icon">📅</span>
-    <span><span class="num">{{ r.reservas_activas }}</span><span class="stat-etiqueta">Reservas activas</span></span></a>
+  <div class="date-pill">🕒 {{ hoy_texto }}</div>
 </div>
 
-<div class="grid3 atajos">
-  <a class="card atajo" href="{{ url_for('huespedes_listar') }}"><span class="icono">👥</span>
-    <h3>Huéspedes</h3><p>Alta, búsqueda, edición y baja con validación de cédula ecuatoriana.</p></a>
-  <a class="card atajo" href="{{ url_for('habitaciones_listar') }}"><span class="icono">🛏️</span>
-    <h3>Habitaciones</h3><p>Gestione tipos, tarifas y estados: disponible, ocupada o mantenimiento.</p></a>
-  <a class="card atajo" href="{{ url_for('disponibilidad') }}"><span class="icono">🔎</span>
-    <h3>Disponibilidad</h3><p>Consulte las habitaciones libres para un rango de fechas.</p></a>
-  <a class="card atajo" href="{{ url_for('reservas_listar') }}"><span class="icono">📅</span>
-    <h3>Reservas</h3><p>Registre y actualice reservas; el sistema impide solapamientos.</p></a>
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Habitaciones</div>
+    <div class="kpi-val">{{ r.habitaciones }}</div>
+    <div class="kpi-sub">Total registradas</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Disponibles</div>
+    <div class="kpi-val">{{ r.disponibles }}</div>
+    <div class="kpi-sub">{{ r.pct_disponibles }}% del total</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Ocupadas</div>
+    <div class="kpi-val">{{ r.ocupadas }}</div>
+    <div class="kpi-sub">{{ r.pct_ocupadas }}% del total</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Mantenimiento</div>
+    <div class="kpi-val">{{ r.mantenimiento }}</div>
+    <div class="kpi-sub">{{ r.limpieza }} en limpieza</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Huéspedes</div>
+    <div class="kpi-val">{{ r.huespedes }}</div>
+    <div class="kpi-sub">Registrados</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Reservas</div>
+    <div class="kpi-val">{{ r.reservas_activas }}</div>
+    <div class="kpi-sub">Activas ({{ r.reservas_total }} total)</div>
+  </div>
 </div>
+
+<div class="dash-grid">
+  <div class="card">
+    <h2 class="card-title">Ocupación de habitaciones</h2>
+    <p class="card-sub">Reservas confirmadas y alquileres registrados · últimos 7 días</p>
+    <div class="bar-chart">
+      {% for d in ocupacion_dias %}
+      <div class="bar-col">
+        <span class="bar-count">{{ d.count }}</span>
+        <div class="bar-track">
+          <div class="bar-fill {{ 'hoy' if d.es_hoy }}" style="height: {{ d.pct }}%;"></div>
+        </div>
+        <span class="bar-label">{{ d.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Actividad reciente</h2>
+    <p class="card-sub">Últimos movimientos registrados</p>
+    <div class="act-list">
+      {% for a in actividad %}
+      <div class="act-item">
+        <div class="act-left">
+          <span class="act-dot {{ 'warn' if a.operacion == 'DELETE' }}"></span>
+          <div>
+            <strong>{{ a.operacion|capitalize }} en {{ a.tabla }}</strong>
+            <span>Registro #{{ a.id_registro or '—' }} · {{ a.usuario }}</span>
+          </div>
+        </div>
+        <span class="act-time">{{ a.fecha.strftime('%H:%M') if a.fecha else '' }}</span>
+      </div>
+      {% else %}
+      <p class="nota">Sin movimientos de auditoría recientes.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="quick-row">
+    <div>
+      <h2 class="card-title">Accesos rápidos</h2>
+      <p class="card-sub" style="margin-bottom: 0;">Operaciones frecuentes</p>
+    </div>
+    <div class="quick-actions">
+      <a class="quick-btn" href="{{ url_for('huespedes_listar', nuevo=1) }}"><span class="icono" data-icono="mas" aria-hidden="true"></span> Registrar huésped</a>
+      <a class="quick-btn" href="{{ url_for('disponibilidad') }}"><span class="icono" data-icono="mas" aria-hidden="true"></span> Nueva reserva</a>
+      <a class="quick-btn" href="{{ url_for('disponibilidad') }}"><span class="icono" data-icono="disponibilidad" aria-hidden="true"></span> Consultar disponibilidad</a>
+      <a class="quick-btn" href="{{ url_for('habitaciones_listar') }}"><span class="icono" data-icono="habitaciones" aria-hidden="true"></span> Ver habitaciones</a>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="card-title">Reservas recientes</h2>
+  <p class="card-sub">Últimas reservas registradas en el sistema</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Huésped</th>
+          <th>Habitación</th>
+          <th>Entrada</th>
+          <th>Salida</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for res in reservas_recientes %}
+        <tr>
+          <td><a class="code-gold" href="{{ url_for('reserva_detalle', id_reserva=res.id_reserva) }}" style="text-decoration:none;">{{ res.codigo }}</a></td>
+          <td>{{ res.nombres }} {{ res.apellidos }}</td>
+          <td>{{ res.numero }} · {{ res.tipo_hab|capitalize }}</td>
+          <td>{{ res.fecha_entrada|fecha_corta }}</td>
+          <td>{{ res.fecha_salida|fecha_corta }}</td>
+          <td><span class="badge {{ res.estado }}">{{ res.estado }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="nota">No hay reservas registradas todavía.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="card" style="margin-top:1rem"><h2 class="card-title">Llegadas y salidas próximas</h2>
+<div class="table-wrap"><table><thead><tr><th>Reserva</th><th>Llegada prevista</th><th>Salida prevista</th><th>Registro</th></tr></thead><tbody>
+{% for m in movimientos %}<tr><td><a href="{{ url_for('reserva_detalle',id_reserva=m.id_reserva) }}">{{ m.codigo }}</a></td><td>{{ m.fecha_entrada|fecha_corta }}</td><td>{{ m.fecha_salida|fecha_corta }}</td><td>{{ 'Check-in registrado' if m.entrada_real else 'Pendiente de llegada' }}</td></tr>{% else %}<tr><td colspan="4">Sin movimientos previstos para los próximos siete días.</td></tr>{% endfor %}
+</tbody></table></div></div>
 {% endblock %}

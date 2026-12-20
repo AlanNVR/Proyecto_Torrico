@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Reserva {{ r.codigo }} · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Reservas / {{ r.codigo }}{% endblock %}
+
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Reserva {{ r.codigo }}</h1>
+    <p>Detalle de la estadía y del huésped titular.</p>
+  </div>
+  <div style="display:flex; gap:.6rem; flex-wrap:wrap;">
+    {% if r.estado in ['pendiente', 'confirmada'] and not r.entrada_real %}
+    <form method="post" action="{{ url_for('reserva_checkin', id_reserva=r.id_reserva) }}">
+      <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <button type="submit" class="btn-dorado">Registrar check-in</button>
+    </form>
+    {% elif r.estado == 'confirmada' %}
+    <form method="post" action="{{ url_for('reserva_cambiar_estado', id_reserva=r.id_reserva, nuevo_estado='finalizada') }}" style="margin:0;" onsubmit="return confirm('¿Registrar la salida y calcular el hospedaje por las noches efectivas?');">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <button type="submit" class="btn-dorado">Finalizar estadía</button>
+    </form>
+    {% endif %}
+    {% if r.estado in ['pendiente', 'confirmada'] and not r.entrada_real %}
+    <form method="post" action="{{ url_for('reserva_cancelar', id_reserva=r.id_reserva) }}" style="margin:0;" onsubmit="return confirm('¿Cancelar la reserva seleccionada?');">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <button type="submit" class="btn-outline" style="color:var(--rojo-txt); border-color:#fecaca;">Cancelar reserva</button>
+    </form>
+    {% endif %}
+    {% if factura %}
+    <a class="btn-outline" href="{{ url_for('factura_detalle', id_factura=factura.id_factura) }}">Ver factura {{ factura.numero }}</a>
+    {% elif r.estado == 'finalizada' %}
+    <a class="btn-dorado" href="{{ url_for('factura_nueva', reserva=r.id_reserva) }}">Preparar factura</a>
+    {% endif %}
+    <a class="btn-outline" href="{{ url_for('reservas_listar') }}"><span class="icono" data-icono="volver" aria-hidden="true"></span> Volver</a>
+  </div>
+</div>
+
+<div class="dash-grid">
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom:1rem;">Datos de la reserva</h2>
+    <table>
+      <tr><th>Código</th><td class="code-gold">{{ r.codigo }}</td></tr>
+      <tr><th>Estado</th><td><span class="badge {{ r.estado }}">{{ 'Alojado' if r.estado == 'confirmada' and r.entrada_real else r.estado|capitalize }}</span></td></tr>
+      <tr><th>Habitación</th><td>{{ r.numero }} · {{ r.tipo_hab|capitalize }} (cap. {{ r.capacidad }})</td></tr>
+      <tr><th>Entrada</th><td>{{ r.fecha_entrada|fecha_corta }}</td></tr>
+      <tr><th>Salida</th><td>{{ r.fecha_salida|fecha_corta }}</td></tr>
+      <tr><th>Llegada real</th><td>{{ r.entrada_real.strftime('%d/%m/%Y %H:%M') if r.entrada_real else 'Pendiente' }}</td></tr>
+      <tr><th>Salida real</th><td>{{ r.salida_real.strftime('%d/%m/%Y %H:%M') if r.salida_real else 'Pendiente' }}</td></tr>
+      <tr><th>{{ "Noches cobradas" if r.noches_facturadas else "Estadía prevista" }}</th><td>{{ r.noches_facturadas or r.noches }} {{ 'noche' if (r.noches_facturadas or r.noches) == 1 else 'noches' }} · {{ r.num_huespedes }} {{ 'persona' if r.num_huespedes == 1 else 'personas' }}</td></tr>
+      <tr><th>{{ "Hospedaje final" if r.estado == "finalizada" else "Hospedaje estimado" }}</th><td>${{ '%.2f'|format(r.total_mostrar) }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom:1rem;">Huésped titular</h2>
+    <table>
+      <tr><th>Cédula</th><td class="code-gold">{{ r.cedula }}</td></tr>
+      <tr><th>Nombre</th><td>{{ r.nombres }} {{ r.apellidos }}</td></tr>
+      <tr><th>Categoría</th><td><span class="badge {{ r.categoria }}">{{ r.categoria }}</span></td></tr>
+      <tr><th>Teléfono</th><td>{{ r.telefono }}</td></tr>
+      <tr><th>Correo</th><td>{{ r.correo or '—' }}</td></tr>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

@@ -1,29 +1,132 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block titulo %}Hotel Torrico{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}"></head>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Hotel Edificio Torrico · Panel{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
 <body>
-<header class="cabecera">
-  <div class="cabecera-inner">
-    <a class="marca" href="{{ url_for('inicio') }}">
-      <span class="marca-logo">🏨</span>
-      <span><strong>Hotel Edificio Torrico</strong><small>Gestión y facturación</small></span>
+<div class="admin-shell">
+  <aside class="sidebar">
+    <a class="sidebar-brand" href="{{ url_for('inicio') }}">
+      <div class="logo-box vino">ET</div>
+      <div>
+        <strong>HOTEL TORRICO</strong>
+        <small>ADMINISTRACIÓN</small>
+      </div>
     </a>
-    <nav>{% set ep = request.endpoint %}
-      <a href="{{ url_for('inicio') }}" class="{{ 'activo' if ep == 'inicio' }}">Inicio</a>
-      <a href="{{ url_for('huespedes_listar') }}" class="{{ 'activo' if ep and ep.startswith('huesped') }}">Huéspedes</a>
-      <a href="{{ url_for('habitaciones_listar') }}" class="{{ 'activo' if ep and ep.startswith('habitacion') }}">Habitaciones</a>
-      <a href="{{ url_for('disponibilidad') }}" class="{{ 'activo' if ep == 'disponibilidad' }}">Disponibilidad</a>
-      <a href="{{ url_for('reservas_listar') }}" class="{{ 'activo' if ep and ep.startswith('reserva') }}">Reservas</a>
+
+    {% set ep = request.endpoint %}
+    {% if session.get('rol') != 'personal' %}
+    <div class="sidebar-section">Menú principal</div>
+    <nav class="sidebar-nav">
+      <a href="{{ url_for('inicio') }}" class="{{ 'activo' if ep == 'inicio' }}">
+        <span class="icono" data-icono="dashboard" aria-hidden="true"></span> Dashboard
+      </a>
     </nav>
+
+    <div class="sidebar-section">Operación</div>
+    <nav class="sidebar-nav">
+      <a href="{{ url_for('huespedes_listar') }}" class="{{ 'activo' if ep and ep.startswith('huesped') }}">
+        <span class="icono" data-icono="huespedes" aria-hidden="true"></span> Huéspedes
+      </a>
+      <a href="{{ url_for('habitaciones_listar') }}" class="{{ 'activo' if ep and ep.startswith('habitacion') }}">
+        <span class="icono" data-icono="habitaciones" aria-hidden="true"></span> Habitaciones
+      </a>
+      <a href="{{ url_for('reservas_listar') }}" class="{{ 'activo' if ep and (ep.startswith('reserva') or ep in ['disponibilidad','ocupacion_calendario']) }}">
+        <span class="icono" data-icono="reservas" aria-hidden="true"></span> Reservas
+      </a>
+      <a href="{{ url_for('alquileres_listar') }}" class="{{ 'activo' if ep and ep.startswith('alquiler') }}">
+        <span class="icono" data-icono="habitaciones" aria-hidden="true"></span> Alquileres mensuales
+      </a>
+      <a href="{{ url_for('facturas_listar') }}" class="{{ 'activo' if ep and ep.startswith('factura') }}">
+        <span class="icono" data-icono="facturas" aria-hidden="true"></span> Facturación
+      </a>
+    </nav>
+    {% endif %}
+    <nav class="sidebar-nav">
+      <a href="{{ url_for('tareas_listar') }}" class="{{ 'activo' if ep and ep.startswith('tarea') }}">
+        <span class="icono" data-icono="tareas" aria-hidden="true"></span> {{ 'Mis tareas' if session.get('rol') == 'personal' else 'Tareas' }}
+      </a>
+    </nav>
+
+    {% if session.get('rol') == 'administrador' %}
+    <div class="sidebar-section">Administración</div>
+    <nav class="sidebar-nav">
+      <a href="{{ url_for('usuarios_listar') }}" class="{{ 'activo' if ep and ep.startswith('usuario') }}">
+        <span class="icono" data-icono="usuarios" aria-hidden="true"></span> Usuarios
+      </a>
+      <a href="{{ url_for('reportes_mensuales') }}" class="{{ 'activo' if ep in ['reportes_mensuales','auditoria_listar'] }}">
+        <span class="icono" data-icono="reportes" aria-hidden="true"></span> Reportes
+      </a>
+      <a href="{{ url_for('sitio_editar') }}" class="{{ 'activo' if ep in ['sitio_editar','configuracion_operativa'] }}">
+        <span class="icono" data-icono="sitio-publico" aria-hidden="true"></span> Configuración
+      </a>
+    </nav>
+    {% endif %}
+
+
+    <div class="sidebar-footer">
+      <strong>SISTEMA HOTELERO</strong>
+      <span>Proyecto académico · UTEQ</span>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <small>Hotel Edificio Torrico / {% block breadcrumb %}Panel{% endblock %}</small>
+        <strong>Hola, {{ session.get('nombre_completo', 'equipo de recepción') }}</strong>
+      </div>
+      <div class="topbar-right">
+        <a class="btn-outline" href="{{ url_for('sitio_publico') }}">Sitio público</a>
+        <div class="user-pill">
+          <div class="user-avatar">{{ session.get('inicial', 'R') }}</div>
+          <div>
+            <strong>{{ session.get('nombre_usuario', 'Recepción') }}</strong>
+            <small>{{ session.get('rol', 'administración')|capitalize }}</small>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('logout') }}" style="margin:0;">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+          <button type="submit" class="btn-outline" style="padding:.4rem .8rem; font-size:.8rem;"><span class="icono" data-icono="cerrar-sesion" aria-hidden="true"></span> Cerrar sesión</button>
+        </form>
+      </div>
+    </header>
+
+    <main class="content-wrap">
+      {% with mensajes = get_flashed_messages(with_categories=true) %}
+        {% for cat, m in mensajes %}
+          <div class="msg {{ cat }}">{{ m }}</div>
+        {% endfor %}
+      {% endwith %}
+      {% if ep and (ep.startswith('reserva') or ep in ['disponibilidad','ocupacion_calendario']) %}
+      <nav class="module-tabs" aria-label="Reservas">
+        <a href="{{ url_for('reservas_listar') }}" class="{{ 'active' if ep.startswith('reserva') }}">Reservas</a>
+        <a href="{{ url_for('disponibilidad') }}" class="{{ 'active' if ep == 'disponibilidad' }}">Disponibilidad</a>
+        <a href="{{ url_for('ocupacion_calendario') }}" class="{{ 'active' if ep == 'ocupacion_calendario' }}">Calendario de ocupación</a>
+      </nav>
+      {% elif ep and ep.startswith('factura') %}
+      <nav class="module-tabs" aria-label="Facturación">
+        <a href="{{ url_for('facturas_listar') }}" class="{{ 'active' if ep in ['facturas_listar','factura_detalle'] }}">Facturas internas</a>
+        <a href="{{ url_for('factura_nueva') }}" class="{{ 'active' if ep in ['factura_nueva','factura_generar'] }}">Nueva factura</a>
+      </nav>
+      {% elif ep in ['reportes_mensuales','auditoria_listar'] %}
+      <nav class="module-tabs" aria-label="Reportes">
+        <a href="{{ url_for('reportes_mensuales') }}" class="{{ 'active' if ep == 'reportes_mensuales' }}">Reporte mensual</a>
+        <a href="{{ url_for('auditoria_listar') }}" class="{{ 'active' if ep == 'auditoria_listar' }}">Auditoría</a>
+      </nav>
+      {% elif ep in ['sitio_editar','configuracion_operativa'] %}
+      <nav class="module-tabs" aria-label="Configuración">
+        <a href="{{ url_for('sitio_editar') }}" class="{{ 'active' if ep == 'sitio_editar' }}">Sitio web y contacto</a>
+        <a href="{{ url_for('configuracion_operativa') }}" class="{{ 'active' if ep == 'configuracion_operativa' }}">Tarifas y reservas</a>
+      </nav>
+      {% endif %}
+      {% block contenido %}{% endblock %}
+    </main>
   </div>
-</header>
-<main>
-{% with mensajes = get_flashed_messages(with_categories=true) %}
- {% for cat, m in mensajes %}<div class="msg {{ cat }}">{{ m }}</div>{% endfor %}
-{% endwith %}
-{% block contenido %}{% endblock %}
-</main>
-<footer class="pie">Hotel Edificio Torrico · Proyecto integrador — Administración de Base de Datos (UTEQ)</footer>
-</body></html>
+</div>
+  <script src="{{ url_for('static', filename='interacciones.js') }}" defer></script>
+</body>
+</html>

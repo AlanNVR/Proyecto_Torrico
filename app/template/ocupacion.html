@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titulo %}Calendario de ocupación · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Calendario de ocupación{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>Calendario de ocupación</h1><p>Disponibilidad por habitación durante catorce días.</p></div></div>
+<section class="card">
+  <div class="form-actions">
+    <a class="btn-outline" href="{{ url_for('ocupacion_calendario', desde=anterior) }}">‹ Anterior</a>
+    <form method="get" class="acciones-inline"><label for="desde">Desde</label><input id="desde" name="desde" type="date" value="{{ desde }}"><button class="btn-outline">Consultar</button></form>
+    <a class="btn-outline" href="{{ url_for('ocupacion_calendario', desde=siguiente) }}">Siguiente ›</a>
+  </div>
+  <div class="calendario-leyenda"><span class="badge disponible">Disponible</span><span class="badge ocupada">Ocupada o alquiler</span><span class="badge mantenimiento">Mantenimiento</span><span class="badge limpieza">Limpieza</span><span class="badge cancelada">Reservada o bloqueada</span></div>
+  <div class="table-wrap" style="overflow:auto">
+    <table class="ocupacion-tabla">
+      <thead><tr><th>Habitación</th>{% for d in dias %}<th>{{ d|fecha_sin_anio }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for numero, estados in habitaciones.items() %}<tr><th>{{ numero }}</th>{% for estado in estados %}<td><span class="badge {{ 'cancelada' if estado == 'reservada' else estado }}" title="{{ estado|capitalize }}" aria-label="{{ estado|capitalize }}">{{ {'disponible':'D','reservada':'R','ocupada':'O','mantenimiento':'M','limpieza':'L'}[estado] }}</span></td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

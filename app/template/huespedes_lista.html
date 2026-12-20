@@ -1,21 +1,164 @@
-{% extends "base.html" %}{% block titulo %}Huéspedes · Hotel Torrico{% endblock %}
+{% extends "base.html" %}
+{% block titulo %}Huéspedes · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Huéspedes{% endblock %}
+
 {% block contenido %}
 <div class="page-head">
-  <h2>👥 Huéspedes</h2>
-  <a class="btn" href="{{ url_for('huesped_crear') }}">+ Nuevo huésped</a>
+  <div>
+    <h1>Gestión de huéspedes</h1>
+    <p>Consulta y administra la información de los huéspedes.</p>
+  </div>
+  <button type="button" class="btn-dorado" onclick="abrirModalNuevoHuesped()"><span class="icono" data-icono="mas" aria-hidden="true"></span> Registrar huésped</button>
 </div>
-<div class="card buscador"><form method="get" class="fila">
-  <div><input name="q" value="{{ q }}" placeholder="Buscar por cédula, nombres o apellidos…"></div>
-  <div class="fijo"><button>Buscar</button></div>
-</form></div>
-<div class="card tabla-card"><div class="tabla-wrap">
-<table><thead><tr><th>Cédula</th><th>Huésped</th><th>Correo</th><th>Teléfono</th><th>Acciones</th></tr></thead><tbody>
-{% for h in huespedes %}<tr><td class="celda-numero">{{ h.cedula }}</td><td>{{ h.apellidos }} {{ h.nombres }}</td>
-<td>{{ h.correo or '—' }}</td><td>{{ h.telefono }}</td>
-<td class="acciones"><a class="btn sec sm" href="{{ url_for('huesped_editar', id_huesped=h.id_huesped) }}">Editar</a>
-<form class="inline" method="post" action="{{ url_for('huesped_eliminar', id_huesped=h.id_huesped) }}"
- onsubmit="return confirm('¿Eliminar este huésped?')"><button class="peligro sm">Eliminar</button></form></td></tr>
-{% else %}<tr><td colspan="5" class="vacio"><span class="icono">👥</span>No hay huéspedes registrados. Agregue el primero con el botón «Nuevo huésped».</td></tr>{% endfor %}
-</tbody></table>
-</div></div>
+
+<div class="card">
+  <form class="filter-bar" method="get">
+    <input class="search-grow" type="search" name="q" data-busqueda="huespedes" value="{{ q }}" placeholder="Nombre o identificación">
+    <select name="categoria" onchange="this.form.submit()">
+      <option value="">Todos los huéspedes</option>
+      {% for c in categorias %}
+      <option value="{{ c }}" {{ 'selected' if categoria == c }}>{{ c|capitalize }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn-outline" type="submit">Filtrar</button>
+    {% if q or categoria %}
+    <a class="btn-outline" href="{{ url_for('huespedes_listar') }}">Limpiar</a>
+    {% endif %}
+  </form>
+</div>
+
+<p class="meta-count">{{ huespedes|length }} huéspedes · Página {{ pagina }}</p>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Identificación</th>
+          <th>Huésped</th>
+          <th>Correo electrónico</th>
+          <th>Teléfono</th>
+          <th>Categoría</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in huespedes %}
+        <tr>
+          <td class="code-gold">{{ h.cedula }}</td>
+          <td><a href="{{ url_for('huesped_detalle', id_huesped=h.id_huesped) }}">{{ h.nombres }} {{ h.apellidos }}</a></td>
+          <td>{{ h.correo or '—' }}</td>
+          <td>{{ h.telefono }}</td>
+          <td><span class="badge {{ h.categoria }}">{{ h.categoria }}</span></td>
+          <td>
+            <div class="acciones-inline">
+              <button type="button" class="link-accion"
+                onclick="abrirModalEditarHuesped({{ h.id_huesped }}, {{ h.cedula|string|tojson|forceescape }}, {{ h.nombres|string|tojson|forceescape }}, {{ h.apellidos|string|tojson|forceescape }}, {{ (h.correo or '')|string|tojson|forceescape }}, {{ h.telefono|string|tojson|forceescape }}, {{ h.categoria|string|tojson|forceescape }})">
+                Editar
+              </button>
+              <span>·</span>
+              <form method="post" action="{{ url_for('huesped_eliminar', id_huesped=h.id_huesped) }}" style="display:inline" onsubmit="return confirm('¿Eliminar al huésped seleccionado?');">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+                <button class="link-accion peligro" type="submit"><span class="icono" data-icono="eliminar" aria-hidden="true"></span> Eliminar</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="nota">No se encontraron huéspedes con ese criterio.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="form-actions">
+  {% if pagina > 1 %}<a class="btn-outline" href="{{ url_for('huespedes_listar', q=q, categoria=categoria, pagina=pagina-1) }}">‹ Anterior</a>{% endif %}
+  {% if tiene_siguiente %}<a class="btn-outline" href="{{ url_for('huespedes_listar', q=q, categoria=categoria, pagina=pagina+1) }}">Siguiente ›</a>{% endif %}
+</div>
+
+<!-- Modal Registrar / Editar Huésped -->
+<div id="modal-huesped" class="modal-backdrop" onclick="if(event.target===this) cerrarModalHuesped()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2 id="mh-titulo">Registrar huésped</h2>
+        <p>Completa los datos personales y de contacto del huésped.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="cerrarModalHuesped()" aria-label="Cerrar"><span class="icono" data-icono="cerrar" aria-hidden="true"></span></button>
+    </div>
+
+    <form id="form-huesped" method="post" action="{{ url_for('huesped_crear') }}">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <div class="form-grid">
+        <div class="field">
+          <label>Cédula</label>
+          <input id="mh-cedula" name="cedula" maxlength="10" required placeholder="10 dígitos">
+          <p class="nota">Validación módulo 10 de cédula ecuatoriana.</p>
+        </div>
+        <div class="field">
+          <label>Categoría</label>
+          <select id="mh-categoria" name="categoria">
+            {% for c in categorias %}
+            <option value="{{ c }}">{{ c|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Nombres</label>
+          <input id="mh-nombres" name="nombres" required>
+        </div>
+        <div class="field">
+          <label>Apellidos</label>
+          <input id="mh-apellidos" name="apellidos" required>
+        </div>
+        <div class="field">
+          <label>Correo electrónico (opcional)</label>
+          <input id="mh-correo" type="email" name="correo" placeholder="ejemplo@correo.com">
+        </div>
+        <div class="field">
+          <label>Teléfono</label>
+          <input id="mh-telefono" name="telefono" required placeholder="Ej. 0991234567">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-dorado" type="submit">Guardar huésped</button>
+        <button type="button" class="btn-outline" onclick="cerrarModalHuesped()">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const modalH = document.getElementById('modal-huesped');
+const formH = document.getElementById('form-huesped');
+
+function abrirModalNuevoHuesped() {
+  document.getElementById('mh-titulo').textContent = 'Registrar huésped';
+  formH.action = "{{ url_for('huesped_crear') }}";
+  formH.reset();
+  document.getElementById('mh-categoria').value = 'regular';
+  modalH.classList.add('abierto');
+}
+
+function abrirModalEditarHuesped(id, cedula, nombres, apellidos, correo, telefono, categoria) {
+  document.getElementById('mh-titulo').textContent = 'Editar huésped';
+  formH.action = `/huespedes/${id}/editar`;
+  document.getElementById('mh-cedula').value = cedula;
+  document.getElementById('mh-nombres').value = nombres;
+  document.getElementById('mh-apellidos').value = apellidos;
+  document.getElementById('mh-correo').value = correo;
+  document.getElementById('mh-telefono').value = telefono;
+  document.getElementById('mh-categoria').value = categoria || 'regular';
+  modalH.classList.add('abierto');
+}
+
+function cerrarModalHuesped() {
+  modalH.classList.remove('abierto');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') cerrarModalHuesped();
+});
+if (new URLSearchParams(window.location.search).get('nuevo') === '1') { abrirModalNuevoHuesped(); }
+</script>
 {% endblock %}

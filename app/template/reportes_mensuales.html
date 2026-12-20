@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Reporte mensual · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Reporte mensual{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>Reporte mensual</h1></div><a class="btn-outline" href="{{ url_for('reportes_mensuales',mes=periodo,exportar='csv') }}">Exportar CSV</a></div>
+<section class="card">
+  <form method="get" class="form-grid form-inline">
+    <div class="field"><label for="mes">Mes del reporte</label><input id="mes" name="mes" type="month" value="{{ periodo }}" required></div>
+    <div><button class="btn-dorado">Consultar</button></div>
+  </form>
+</section>
+<div class="dash-grid">
+  <section class="card">
+    <h2 class="card-title">Ocupación</h2>
+    <table>
+      <tr><th>Habitaciones registradas</th><td>{{ ocupacion.habitaciones }}</td></tr>
+      <tr><th>Noches reservadas y alquiladas registradas</th><td>{{ ocupacion.noches }}</td></tr>
+      <tr><th>Capacidad comercial estimada</th><td>{{ capacidad }}</td></tr>
+      <tr><th>Bloqueos manuales sin alquiler registrado</th><td>{{ ocupacion.bloqueadas }}</td></tr>
+      <tr><th>Ocupación</th><td><strong>{{ '%.1f'|format(porcentaje) }} %</strong></td></tr>
+    </table>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Facturación y cobros</h2>
+    <table>
+      <tr><th>Total facturado en el mes</th><td>${{ '%.2f'|format(reporte.facturado) }}</td></tr>
+      <tr><th>Total cobrado en el mes</th><td>${{ '%.2f'|format(reporte.cobrado) }}</td></tr>
+      <tr><th>Cobros de alquiler mensual</th><td>${{ '%.2f'|format(alquileres_cobrados) }}</td></tr>
+      <tr><th>Saldo acumulado al cierre</th><td><strong>${{ '%.2f'|format(reporte.saldo) }}</strong></td></tr>
+    </table>
+  </section>
+</div>
+<section class="card"><h2 class="card-title">Cobros por método de pago</h2><table>
+{% for m in metodos %}<tr><th>{{ m.metodo|capitalize }}</th><td>${{ '%.2f'|format(m.total) }}</td></tr>{% else %}<tr><td>Sin cobros en el período.</td></tr>{% endfor %}
+</table></section>
+{% endblock %}

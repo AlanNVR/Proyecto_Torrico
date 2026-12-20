@@ -1,0 +1,42 @@
+.content-wrap:has(#emision) { max-width:1600px; }
+#emision .documento { padding:0; overflow:hidden; }
+#emision header { padding:1.5rem 1.65rem; color:white; background:linear-gradient(115deg,var(--vino-950),var(--vino-800) 57%,#843838); }
+#emision .doc-titulo { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1rem; }
+#emision h2 { color:white; margin:0; font-size:1.55rem; font-weight:500; letter-spacing:.06em; }
+#emision header span,#emision header p { font-size:.8rem; color:#fae9c6; }
+.doc-grid,.doc-opciones { display:grid; grid-template-columns:1.45fr 1fr .8fr; gap:.9rem; }
+.doc-opciones { padding-top:1rem; margin:1rem 0; border-top:1px solid #ffffff40; align-items:end; }
+#emision header label { font-size:.8rem; font-weight:600; min-width:0; }
+#emision input:not([type=checkbox]),#emision select,#emision textarea {
+  width:100%; min-width:0; border:1px solid var(--borde); border-radius:7px;
+  background:white; padding:.57rem .65rem; color:var(--marino); font-weight:400; line-height:1.4;
+  font-family:inherit; font-size:.85rem; min-height:38px;
+}
+#emision :focus-visible { outline:2px solid var(--dorado); outline-offset:2px; }
+#emision header input,#emision header select { margin-top:.35rem; }
+#consumidor { border:1px solid #ffffff88; background:#ffffff10; color:white; border-radius:7px; min-height:38px; cursor:pointer; }
+#consumidor:hover { background:#ffffff28; }
+.doc-body { padding:1.2rem 1.6rem; }
+.doc-scroll { overflow:auto; margin-bottom:.6rem; }
+.doc-scroll table { min-width:740px; width:100%; table-layout:fixed; }
+.doc-scroll th:first-child { width:34%; }
+.doc-scroll th:last-child { width:44px; }
+.doc-scroll th:nth-child(6) { width:115px; }
+.doc-scroll td,.doc-scroll th { padding:.6rem .3rem; }
+.doc-scroll input[type=number],.doc-scroll output { text-align:right; }
+.doc-scroll output { display:block; font-variant-numeric:tabular-nums; }
+.quitar { border:none; background:transparent; color:var(--rojo-txt); cursor:pointer; font-size:1.3rem; padding:5px 9px; }
+.doc-pie { display:grid; grid-template-columns:1.5fr 1fr; gap:2rem; margin:1rem 0; }
+.doc-pie details { margin-bottom:.65rem; border:1px solid var(--borde); border-radius:9px; padding:.8rem 1rem; }
+.doc-pie summary { color:var(--marino); font-weight:600; font-size:.87rem; cursor:pointer; }
+.doc-pie textarea,.pago { margin-top:.75rem; }
+.doc-pie .pago { display:grid; grid-template-columns:1fr 1fr auto; gap:.5rem; margin-bottom:.4rem; }
+.doc-pie dl { margin:0; font-size:.84rem; font-variant-numeric:tabular-nums; }
+.doc-pie dl div { padding:.42rem .65rem; display:flex; justify-content:space-between; border-bottom:1px solid var(--borde); }
+.doc-pie dl .total { background:var(--marino); color:white; font-size:1rem; font-weight:700; }
+.doc-pie .saldo { color:var(--vino-800); font-weight:700; }
+.doc-pie .exceso { color:var(--rojo-txt); }
+@media(max-width:850px) {
+  .doc-grid,.doc-opciones,.doc-pie { grid-template-columns:1fr; gap:.65rem; }
+  #emision header,.doc-body { padding:1rem; }
+}

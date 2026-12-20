@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}Ficha del huésped · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Huéspedes / Ficha{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>{{ huesped.nombres }} {{ huesped.apellidos }}</h1><p>Ficha personal e historial de hospedaje.</p></div><a class="btn-outline" href="{{ url_for('huespedes_listar') }}">Volver</a></div>
+<section class="card">
+  <table><tbody><tr><th>Identificación</th><td>{{ huesped.cedula }}</td></tr><tr><th>Teléfono</th><td>{{ huesped.telefono }}</td></tr><tr><th>Correo</th><td>{{ huesped.correo or '—' }}</td></tr><tr><th>Categoría</th><td>{{ huesped.categoria|capitalize }}</td></tr></tbody></table>
+</section>
+<section class="card" style="margin-top:1rem"><h2 class="card-title">Reservas y facturas</h2><div class="table-wrap"><table>
+<thead><tr><th>Reserva</th><th>Habitación</th><th>Entrada</th><th>Salida</th><th>Estado</th><th>Factura</th></tr></thead>
+<tbody>{% for r in reservas %}<tr><td><a href="{{ url_for('reserva_detalle', id_reserva=r.id_reserva) }}">{{ r.codigo }}</a></td><td>{{ r.numero }}</td><td>{{ r.fecha_entrada|fecha_corta }}</td><td>{{ r.fecha_salida|fecha_corta }}</td><td><span class="badge {{ r.estado }}">{{ r.estado|capitalize }}</span></td><td>{% if r.id_factura %}<a href="{{ url_for('factura_detalle', id_factura=r.id_factura) }}">{{ r.factura }}</a>{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan="6">Sin reservas registradas.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card" style="margin-top:1rem"><h2 class="card-title">Alquileres mensuales</h2><div class="table-wrap"><table><thead><tr><th>Contrato</th><th>Inicio</th><th>Vencimiento</th><th>Tarifa</th></tr></thead><tbody>
+{% for a in alquileres %}<tr><td>#{{ a.id_alquiler }}</td><td>{{ a.entrada|fecha_corta }}</td><td>{{ a.salida|fecha_corta }}</td><td>${{ '%.2f'|format(a.tarifa) }}</td></tr>{% else %}<tr><td colspan="4">Sin alquileres registrados.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

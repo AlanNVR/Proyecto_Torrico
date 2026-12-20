@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disponibilidad · Hotel Edificio Torrico</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+  {% include 'header_publico.html' %}
+
+  <main class="pub-seccion">
+    <h1>Consulta la disponibilidad</h1>
+    <p>Elige las fechas de tu estadía y cuántas personas se alojarán.</p>
+    {% for categoria,mensaje in get_flashed_messages(with_categories=true) %}<p class="msg {{ categoria }}" role="status">{{ mensaje }}</p>{% endfor %}
+    <form method="get" class="card" data-calendario data-hoy="{{ hoy }}">
+      <input type="hidden" name="buscar" value="1">
+      <div class="form-grid">
+        <div class="field"><label for="entrada">Entrada</label><input id="entrada" name="entrada" type="date" value="{{ entrada }}" min="{{ hoy }}" required></div>
+        <div class="field"><label for="salida">Salida</label><input id="salida" name="salida" type="date" value="{{ salida }}" min="{{ hoy }}" required></div>
+        <div class="field"><label for="personas">Huéspedes</label><input id="personas" name="personas" type="number" value="{{ personas if personas is not none else '' }}" min="1" max="10" required></div>
+        <div class="field">
+          <label for="tipo">Habitación</label>
+          <select id="tipo" name="tipo">
+            <option value="">Todos los tipos</option>
+            {% for categoria in fotos %}
+            <option value="{{ categoria }}" {% if tipo == categoria %}selected{% endif %}>{{ categoria|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <button class="btn-dorado" type="submit">Buscar habitaciones</button>
+    </form>
+
+    {% if errores %}
+    <ul class="msg error" role="alert">
+      {% for error in errores %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+    {% elif resultados %}
+    <h2>Habitaciones disponibles</h2>
+    <div class="room-grid room-grid-publico">
+      {% for habitacion in resultados %}
+      <article class="room-card">
+        <div class="room-visual room-visual-foto">
+          <img src="{{ url_for('sitio_imagen', clave=habitacion.tipo) }}" alt="Habitación {{ habitacion.tipo }} del Edificio Torrico" loading="lazy">
+        </div>
+        <div class="room-body">
+          <div class="room-top"><h3>{{ habitacion.tipo|capitalize }}</h3><span class="badge disponible">{{ habitacion.disponibles }} disponible{% if habitacion.disponibles > 1 %}s{% endif %}</span></div>
+          <div class="room-price">Desde ${{ '%.2f'|format(habitacion.tarifa) }} <small>/ noche</small></div>
+          <div class="room-total">Estadía desde ${{ '%.2f'|format(habitacion.total) }}</div>
+          {% if contenido.whatsapp %}
+          <a class="btn-whatsapp room-link-publico" href="https://wa.me/{{ contenido.whatsapp }}?text={{ ("Hola, deseo consultar una reserva en el Hotel Edificio Torrico. Habitación " ~ habitacion.tipo|capitalize ~ ", entrada " ~ entrada ~ ", salida " ~ salida ~ ", huéspedes " ~ personas ~ ". Total estimado desde $" ~ ("%.2f"|format(habitacion.total)))|urlencode }}" target="_blank" rel="noopener noreferrer"><span class="icono" data-icono="whatsapp" aria-hidden="true"></span> Reservar por WhatsApp</a>
+          {% else %}
+          <a class="btn-outline room-link-publico" href="{{ url_for('sitio_publico', _anchor='contacto') }}">Contactar para reservar</a>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% elif resultados is not none %}
+    <p class="msg" role="status">No hay habitaciones disponibles para esta búsqueda. Prueba con otras fechas, otro tipo de habitación o menos huéspedes.</p>
+    {% endif %}
+  </main>
+  <script src="{{ url_for('static', filename='interacciones.js') }}" defer></script>
+</body>
+</html>
