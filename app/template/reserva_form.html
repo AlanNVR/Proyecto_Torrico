@@ -1,21 +1,74 @@
-{% extends "base.html" %}{% block titulo %}{{ 'Editar' if editar else 'Nueva' }} reserva · Hotel Torrico{% endblock %}
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar' if editar else 'Nueva' }} reserva · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Reservas / {{ 'Editar' if editar else 'Nueva' }}{% endblock %}
+
 {% block contenido %}
 <div class="page-head">
-  <h2>{{ '✏️ Editar' if editar else '📅 Nueva' }} reserva</h2>
-  <a class="btn sec" href="{{ url_for('reservas_listar') }}">← Volver</a>
+  <div>
+    <h1>{{ 'Editar reserva' if editar else 'Nueva reserva' }}</h1>
+    <p>Asigna huésped, habitación, fechas de estadía y número de personas.</p>
+  </div>
+  <a class="btn-outline" href="{{ url_for('reservas_listar') }}"><span class="icono" data-icono="volver" aria-hidden="true"></span> Volver</a>
 </div>
-<div class="card"><form method="post">
- {% if not editar %}
- <label>Huésped</label><select name="id_huesped" required><option value="">— seleccione —</option>
- {% for g in huespedes %}<option value="{{ g.id_huesped }}" {{ 'selected' if r.get('id_huesped')|string == g.id_huesped|string }}>{{ g.cedula }} — {{ g.apellidos }} {{ g.nombres }}</option>{% endfor %}</select>
- <label>Habitación</label><select name="id_habitacion" required><option value="">— seleccione —</option>
- {% for h in habitaciones %}<option value="{{ h.id_habitacion }}" {{ 'selected' if r.get('id_habitacion')|string == h.id_habitacion|string }}>{{ h.numero }} — {{ h.tipo }} (${{ h.tarifa_noche }}){{ ' · mantenimiento' if h.estado == 'mantenimiento' }}</option>{% endfor %}</select>
- {% endif %}
- <div class="fila"><div><label>Entrada</label><input type="date" name="fecha_entrada" value="{{ r.get('fecha_entrada') or '' }}" required></div>
- <div><label>Salida</label><input type="date" name="fecha_salida" value="{{ r.get('fecha_salida') or '' }}" required></div></div>
- {% if editar %}<label>Estado</label><select name="estado">
- {% for e in estados %}<option value="{{ e }}" {{ 'selected' if r.get('estado') == e }}>{{ e|capitalize }}</option>{% endfor %}</select>{% endif %}
- <div class="acciones-forma"><button>Guardar</button>
-  <a class="btn sec" href="{{ url_for('reservas_listar') }}">Cancelar</a></div>
-</form></div>
+
+<div class="card">
+  <form method="post" {% if not editar %}data-calendario data-hoy="{{ hoy }}"{% endif %}>
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <div class="form-grid">
+      {% if not editar %}
+      <div class="field">
+        <label>Huésped</label>
+        <select name="id_huesped" required>
+          <option value="">— Seleccione —</option>
+          {% for g in huespedes %}
+          <option value="{{ g.id_huesped }}" {{ 'selected' if r.get('id_huesped')|string == g.id_huesped|string }}>
+            {{ g.cedula }} — {{ g.apellidos }} {{ g.nombres }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Habitación</label>
+        <select name="id_habitacion" required>
+          <option value="">— Seleccione —</option>
+          {% for h in habitaciones %}
+          <option value="{{ h.id_habitacion }}" {{ 'selected' if r.get('id_habitacion')|string == h.id_habitacion|string }}>
+            {{ h.numero }} — {{ h.tipo|capitalize }} (cap. {{ h.capacidad }} · ${{ h.tarifa_noche }}){{ ' · mantenimiento' if h.estado == 'mantenimiento' }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+
+      <div class="field">
+        <label>Fecha de entrada</label>
+        <input type="date" name="fecha_entrada" value="{{ r.get('fecha_entrada') or '' }}" required>
+      </div>
+      <div class="field">
+        <label>Fecha de salida</label>
+        <input type="date" name="fecha_salida" value="{{ r.get('fecha_salida') or '' }}" required>
+      </div>
+      <div class="field">
+        <label>Número de huéspedes</label>
+        <input type="number" name="num_huespedes" min="1" max="10" value="{{ r.get('num_huespedes') or 1 }}" required>
+      </div>
+
+      {% if editar %}
+      <div class="field">
+        <label>Estado</label>
+        <select name="estado" disabled>
+          {% for e in estados %}
+          <option value="{{ e }}" {{ 'selected' if r.get('estado') == e }}>{{ e|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="form-actions">
+      <button class="btn-dorado" type="submit">Guardar reserva</button>
+      <a class="btn-outline" href="{{ url_for('reservas_listar') }}">Cancelar</a>
+    </div>
+  </form>
+</div>
 {% endblock %}

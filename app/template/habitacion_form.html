@@ -1,23 +1,55 @@
-{% extends "base.html" %}{% block titulo %}{{ 'Editar' if editar else 'Nueva' }} habitación · Hotel Torrico{% endblock %}
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar' if editar else 'Nueva' }} habitación · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Habitaciones / {{ 'Editar' if editar else 'Nueva' }}{% endblock %}
+
 {% block contenido %}
 <div class="page-head">
-  <h2>{{ '✏️ Editar' if editar else '🛏️ Nueva' }} habitación</h2>
-  <a class="btn sec" href="{{ url_for('habitaciones_listar') }}">← Volver</a>
+  <div>
+    <h1>{{ 'Editar habitación' if editar else 'Registrar habitación' }}</h1>
+    <p>Define el número, tipo, capacidad, tarifa por noche y estado operativo.</p>
+  </div>
+  <a class="btn-outline" href="{{ url_for('habitaciones_listar') }}"><span class="icono" data-icono="volver" aria-hidden="true"></span> Volver</a>
 </div>
-<div class="card"><form method="post">
- <div class="fila">
-  <div><label>Número</label><input name="numero" value="{{ h.numero or '' }}" maxlength="10" required placeholder="Ej. 101">
-   <p class="nota">Solo dígitos y hasta una letra final (ej. 101 o 101A).</p></div>
-  <div><label>Tipo</label><select name="tipo" required><option value="">— seleccione —</option>
-   {% for t in tipos %}<option value="{{ t }}" {{ 'selected' if h.tipo == t }}>{{ t|capitalize }}</option>{% endfor %}</select></div>
- </div>
- <div class="fila">
-  <div><label>Capacidad (personas)</label><input type="number" name="capacidad" min="1" max="10" value="{{ h.capacidad or '' }}" required></div>
-  <div><label>Tarifa por noche ($)</label><input type="number" step="0.01" min="0.01" name="tarifa_noche" value="{{ h.tarifa_noche or '' }}" required placeholder="Ej. 40.00"></div>
- </div>
- <label>Estado</label><select name="estado" required>
-  {% for e in estados %}<option value="{{ e }}" {{ 'selected' if h.estado == e }}>{{ e|capitalize }}</option>{% endfor %}</select>
- <div class="acciones-forma"><button>Guardar</button>
-  <a class="btn sec" href="{{ url_for('habitaciones_listar') }}">Cancelar</a></div>
-</form></div>
+
+<div class="card">
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <div class="form-grid">
+      <div class="field">
+        <label>Número</label>
+        <input name="numero" value="{{ h.numero or '' }}" maxlength="10" required placeholder="Ej. 101">
+        <p class="nota">Solo dígitos y hasta una letra final (ej. 101 o 101A).</p>
+      </div>
+      <div class="field">
+        <label>Tipo de habitación</label>
+        <select name="tipo" required>
+          <option value="">— Seleccione —</option>
+          {% for t in tipos %}
+          <option value="{{ t }}" {{ 'selected' if h.tipo == t }}>{{ t|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Capacidad (personas)</label>
+        <input type="number" name="capacidad" min="1" max="4" value="{{ h.capacidad or '' }}" required>
+      </div>
+      <div class="field">
+        <label>Tarifa base por noche ($)</label>
+        <input type="number" step="0.01" min="0.01" name="tarifa_noche" value="{{ h.tarifa_noche or '' }}" required placeholder="Ej. 40.00">
+      </div>
+      <div class="field">
+        <label>Estado</label>
+        <select name="estado" required>
+          {% for e in estados %}
+          <option value="{{ e }}" {{ 'selected' if h.estado == e }}>{{ e|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn-dorado" type="submit">Guardar habitación</button>
+      <a class="btn-outline" href="{{ url_for('habitaciones_listar') }}">Cancelar</a>
+    </div>
+  </form>
+</div>
 {% endblock %}

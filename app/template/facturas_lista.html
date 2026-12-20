@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Facturas internas · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Facturas internas{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>Facturas internas</h1><p>Consulta los documentos de las estadías y sus saldos.</p></div></div>
+<div class="card">
+  <form method="get" class="form-grid form-inline">
+    <div class="field"><label for="q">Factura, reserva, cliente o identificación</label><input id="q" name="q" data-busqueda="facturas" value="{{ q }}"></div>
+    <div><button class="btn-dorado">Buscar</button></div>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Factura</th><th>Reserva</th><th>Cliente</th><th>Emisión</th><th>Estado</th><th>Total</th><th>Saldo</th></tr></thead>
+      <tbody>
+        {% for f in facturas %}
+        <tr>
+          <td><a class="code-gold" href="{{ url_for('factura_detalle', id_factura=f.id_factura) }}">{{ f.numero }}</a></td>
+          <td>{% if f.id_reserva %}<a href="{{ url_for('reserva_detalle', id_reserva=f.id_reserva) }}">{{ f.codigo }}</a>{% else %}Sin reserva{% endif %}</td>
+          <td>{{ f.destinatario or f.huesped }}{% if f.huesped and f.destinatario and f.destinatario != f.huesped %}<br><small>Huésped · {{ f.huesped }}</small>{% endif %}</td><td>{{ f.fecha_emision|fecha_corta }}</td><td>{{ f.estado|capitalize }}</td>
+          <td>${{ '%.2f'|format(f.total) }}</td><td>{{ '—' if f.estado == 'anulada' else '$%.2f'|format(f.saldo) }}</td>
+        </tr>
+        {% else %}<tr><td colspan="7" class="nota">No se encontraron facturas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

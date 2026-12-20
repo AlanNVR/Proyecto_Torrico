@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}Configuración operativa · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Configuración operativa{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>Tarifas y configuración</h1><p>Ajusta los parámetros de las futuras reservas.</p></div></div>
+<div class="card">
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <div class="field"><label for="recargo">Cargo por persona adicional / noche (USD)</label><input id="recargo" type="number" name="recargo_persona" min="0" max="9999.99" step=".01" value="{{ recargo }}" required></div>
+    <div class="field"><label for="horas">Vigencia mínima desde la fecha de llegada (horas)</label><input id="horas" type="number" name="horas_pendiente" min="1" max="168" value="{{ horas }}" required></div>
+    <div class="field"><button type="submit" class="btn-dorado">Guardar configuración</button></div>
+  </form>
+</div>
+{% endblock %}

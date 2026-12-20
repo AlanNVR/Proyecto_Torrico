@@ -1,17 +1,54 @@
-{% extends "base.html" %}{% block titulo %}{{ 'Editar' if editar else 'Registrar' }} huésped · Hotel Torrico{% endblock %}
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar' if editar else 'Registrar' }} huésped · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Huéspedes / {{ 'Editar' if editar else 'Nuevo' }}{% endblock %}
+
 {% block contenido %}
 <div class="page-head">
-  <h2>{{ '✏️ Editar' if editar else '👥 Registrar' }} huésped</h2>
-  <a class="btn sec" href="{{ url_for('huespedes_listar') }}">← Volver</a>
+  <div>
+    <h1>{{ 'Editar huésped' if editar else 'Registrar huésped' }}</h1>
+    <p>Completa los datos personales y de contacto del huésped.</p>
+  </div>
+  <a class="btn-outline" href="{{ url_for('huespedes_listar') }}"><span class="icono" data-icono="volver" aria-hidden="true"></span> Volver</a>
 </div>
-<div class="card"><form method="post">
- <label>Cédula</label><input name="cedula" value="{{ h.cedula or '' }}" maxlength="10" required placeholder="10 dígitos">
- <p class="nota">Se valida con el algoritmo módulo 10 de la cédula ecuatoriana.</p>
- <div class="fila"><div><label>Nombres</label><input name="nombres" value="{{ h.nombres or '' }}" required></div>
- <div><label>Apellidos</label><input name="apellidos" value="{{ h.apellidos or '' }}" required></div></div>
- <div class="fila"><div><label>Correo (opcional)</label><input type="email" name="correo" value="{{ h.correo or '' }}"></div>
- <div><label>Teléfono</label><input name="telefono" value="{{ h.telefono or '' }}" required placeholder="Ej. 0991234567"></div></div>
- <div class="acciones-forma"><button>Guardar</button>
-  <a class="btn sec" href="{{ url_for('huespedes_listar') }}">Cancelar</a></div>
-</form></div>
+
+<div class="card">
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <div class="form-grid">
+      <div class="field">
+        <label>Cédula</label>
+        <input name="cedula" value="{{ h.cedula or '' }}" maxlength="10" required placeholder="10 dígitos">
+        <p class="nota">Se valida con el algoritmo módulo 10 de la cédula ecuatoriana.</p>
+      </div>
+      <div class="field">
+        <label>Categoría</label>
+        <select name="categoria">
+          {% for c in categorias %}
+          <option value="{{ c }}" {{ 'selected' if (h.categoria or 'regular') == c }}>{{ c|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>Nombres</label>
+        <input name="nombres" value="{{ h.nombres or '' }}" required>
+      </div>
+      <div class="field">
+        <label>Apellidos</label>
+        <input name="apellidos" value="{{ h.apellidos or '' }}" required>
+      </div>
+      <div class="field">
+        <label>Correo electrónico (opcional)</label>
+        <input type="email" name="correo" value="{{ h.correo or '' }}" placeholder="ejemplo@correo.com">
+      </div>
+      <div class="field">
+        <label>Teléfono</label>
+        <input name="telefono" value="{{ h.telefono or '' }}" required placeholder="Ej. 0991234567">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn-dorado" type="submit">Guardar huésped</button>
+      <a class="btn-outline" href="{{ url_for('huespedes_listar') }}">Cancelar</a>
+    </div>
+  </form>
+</div>
 {% endblock %}

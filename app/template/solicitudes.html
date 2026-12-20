@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitudes de reserva · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Solicitudes de reserva{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>Solicitudes de reserva</h1><p>Consultas enviadas desde el sitio público. Comprueba disponibilidad y coordina con el cliente.</p></div></div>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>Solicitud</th><th>Cliente</th><th>Habitación</th><th>Estadía</th><th>Estado</th><th>Acciones</th></tr></thead>
+<tbody>{% for s in solicitudes %}<tr><td>#{{ s.id_solicitud }}</td><td>{{ s.nombre }}<br>{{ s.telefono }}</td><td>{{ s.tipo|capitalize }} · {{ s.personas }}</td><td>{{ s.entrada|fecha_corta }} — {{ s.salida|fecha_corta }}</td><td><span class="badge {{ 'pendiente' if s.estado=='pendiente' else 'finalizada' }}">{{ s.estado|capitalize }}</span></td><td>{% if s.estado=='pendiente' %}<a class="btn-outline" href="{{ url_for('disponibilidad', entrada=s.entrada,salida=s.salida,personas=s.personas) }}">Ver disponibilidad</a>
+<form method="post" action="{{ url_for('solicitud_estado',id_solicitud=s.id_solicitud) }}" class="acciones-inline"><input type="hidden" name="csrf" value="{{ token_csrf() }}"><button class="link-accion" name="estado" value="atendida">Atendida</button><button class="link-accion" name="estado" value="descartada">Descartar</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">Sin solicitudes registradas.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block titulo %}Sitio web · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Sitio web{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Sitio web</h1>
+    {% if publicacion %}
+    <p>Última publicación por {{ publicacion.actualizado_por }} el {{ publicacion.actualizado_en.strftime('%d/%m/%Y %H:%M') }}.</p>
+    {% endif %}
+  </div>
+  <a class="btn-outline" href="{{ url_for('sitio_publico') }}">Ver sitio publicado</a>
+</div>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+  <div class="dash-grid">
+    {% for grupo, campos in grupos.items() %}
+    <section class="card">
+      <h2 class="card-title">{{ grupo }}</h2>
+      {% for campo, etiqueta, limite, inicial in campos %}
+      <div class="field">
+        <label for="{{ campo }}">{{ etiqueta }}</label>
+        {% if campo == 'whatsapp' %}{% endif %}
+        {% if limite >= 140 %}
+        <textarea id="{{ campo }}" name="{{ campo }}" maxlength="{{ limite }}" rows="2" {{ 'required' if inicial }}>{{ contenido[campo] }}</textarea>
+        {% else %}
+        <input id="{{ campo }}" name="{{ campo }}" value="{{ contenido[campo] }}" maxlength="{{ limite }}" {{ 'required' if inicial }} {{ 'type=email' if campo == 'correo' }}>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="btn-outline" name="accion" value="previsualizar" formtarget="_blank">Vista previa en otra pestaña</button>
+    <button class="btn-dorado" name="accion" value="publicar">Publicar cambios</button>
+  </div>
+</form>
+<section class="card" style="margin-top:1rem">
+  <h2 class="card-title">Fotografías publicadas</h2>
+  <div class="room-grid">
+  {% for clave, etiqueta in [('portada','Portada'),('simple','Simple'),('doble','Doble'),('suite','Suite')] %}
+    <article class="room-card"><div class="room-visual room-visual-foto"><img src="{{ url_for('sitio_imagen', clave=clave) }}" alt="{{ etiqueta }}"></div>
+      <div class="room-body"><h3>{{ etiqueta }}</h3><form method="post" enctype="multipart/form-data" action="{{ url_for('sitio_imagen_actualizar') }}"><input type="hidden" name="csrf" value="{{ token_csrf() }}"><input type="hidden" name="clave" value="{{ clave }}"><div class="field"><label for="foto-{{ clave }}">Nueva foto</label><input id="foto-{{ clave }}" type="file" name="imagen" accept="image/jpeg,image/png,image/webp" required></div><button class="btn-outline" type="submit">Actualizar fotografía</button></form></div>
+    </article>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}

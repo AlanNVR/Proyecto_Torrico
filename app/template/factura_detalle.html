@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block titulo %}Factura {{ factura.numero }} · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Facturas / {{ factura.numero }}{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <div><h1>Factura interna {{ factura.numero }}</h1>
+    <p>{{ factura.destinatario or (factura.nombres ~ ' ' ~ factura.apellidos) }} · {{ factura.identificacion_destinatario or factura.cedula }} · {{ factura.fecha_emision|fecha_corta }} · {{ factura.estado|capitalize }}</p>
+    {% if factura.id_huesped %}<p>Huésped · {{ factura.nombres }} {{ factura.apellidos }}</p>{% endif %}
+    {% if factura.datos_emision %}{% set d = factura.datos_emision %}
+    <p>{{ d.establecimiento }} · {{ d.punto }}</p>
+    <p>{{ [d.direccion,d.telefono,d.correo]|select|join(' · ') }}</p>
+    {% if d.guia %}<p>Guía de remisión · {{ d.guia }}</p>{% endif %}
+    {% if d.notas %}<p>{{ d.notas }}</p>{% endif %}{% endif %}</div>
+  {% if factura.id_reserva %}<a class="btn-outline" href="{{ url_for('reserva_detalle', id_reserva=factura.id_reserva) }}">Ver reserva {{ factura.codigo }}</a>{% endif %}
+</div>
+<div class="dash-grid">
+  <section class="card">
+    <h2 class="card-title">Detalle</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Concepto</th><th>Cant.</th><th>Precio unitario</th><th>Subtotal</th></tr></thead>
+      <tbody>{% for d in detalles %}<tr><td>{{ d.descripcion }}{% if d.descuento_pct or d.iva_pct %}<br><small>Desc. {{ d.descuento_pct }}% · IVA {{ d.iva_pct }}%</small>{% endif %}</td><td>{{ d.cantidad }}</td><td>${{ '%.2f'|format(d.precio_unitario) }}</td><td>${{ '%.2f'|format(d.subtotal) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Totales</h2>
+    <table>
+      <tr><th>Subtotal</th><td>${{ '%.2f'|format(factura.subtotal) }}</td></tr>
+      <tr><th>Descuento</th><td>${{ '%.2f'|format(factura.descuento) }}</td></tr>
+      <tr><th>IVA</th><td>${{ '%.2f'|format(factura.iva) }}</td></tr>
+      <tr><th>Total</th><td>${{ '%.2f'|format(factura.total) }}</td></tr>
+      {% if factura.estado != 'anulada' %}<tr><th>Saldo pendiente</th><td><strong>${{ '%.2f'|format(factura.saldo) }}</strong></td></tr>{% endif %}
+    </table>
+  </section>
+</div>
+<section class="card">
+  <h2 class="card-title">Pagos</h2>
+  {% if factura.estado == 'emitida' and factura.saldo > 0 %}
+  <form method="post" action="{{ url_for('factura_pago', id_factura=factura.id_factura) }}" class="form-grid form-inline">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <input type="hidden" name="solicitud" value="{{ solicitud }}">
+    <div class="field"><label for="monto">Monto</label><input id="monto" name="monto" type="number" min="0.01" max="{{ factura.saldo }}" step="0.01" required></div>
+    <div class="field"><label for="metodo">Método</label><select id="metodo" name="metodo" required>
+      {% for valor, etiqueta in metodos.items() %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}
+    </select></div>
+    <div><button class="btn-dorado">Registrar pago</button></div>
+  </form>
+  {% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha</th><th>Método</th><th>Monto</th></tr></thead>
+    <tbody>{% for p in pagos %}<tr><td>{{ p.fecha_pago|fecha_corta }}</td><td>{{ metodos[p.metodo] }}</td><td>${{ '%.2f'|format(p.monto) }}</td></tr>
+    {% else %}<tr><td colspan="3" class="nota">No hay pagos registrados.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

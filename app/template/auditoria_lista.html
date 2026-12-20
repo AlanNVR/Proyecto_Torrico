@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Auditoría · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Auditoría y actividad{% endblock %}
+
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Auditoría del sistema</h1>
+    <p>Historial de operaciones registradas en la base de datos.</p>
+  </div>
+</div>
+
+<div class="card">
+  <form class="filter-bar" method="get">
+    <input class="search-grow" type="search" name="q" data-busqueda="auditoria" value="{{ q }}" placeholder="Buscar por tabla o usuario">
+    <select name="operacion" onchange="this.form.submit()">
+      <option value="">Todas las operaciones</option>
+      {% for op in ['INSERT', 'UPDATE', 'DELETE'] %}
+      <option value="{{ op }}" {{ 'selected' if operacion == op }}>{{ op }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn-outline" type="submit">Filtrar</button>
+    {% if q or operacion %}
+    <a class="btn-outline" href="{{ url_for('auditoria_listar') }}">Limpiar</a>
+    {% endif %}
+  </form>
+</div>
+
+<p class="meta-count">Mostrando {{ registros|length }} eventos recientes</p>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha y hora</th>
+          <th>Usuario BD</th>
+          <th>Operación</th>
+          <th>Tabla</th>
+          <th>ID Registro</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in registros %}
+        <tr>
+          <td>{{ a.fecha.strftime('%d/%m/%Y %H:%M:%S') if a.fecha else '—' }}</td>
+          <td class="code-gold">{{ a.usuario }}</td>
+          <td>
+            <span class="badge {{ 'disponible' if a.operacion == 'INSERT' else ('pendiente' if a.operacion == 'UPDATE' else 'mantenimiento') }}">
+              {{ a.operacion }}
+            </span>
+          </td>
+          <td>{{ a.tabla }}</td>
+          <td>#{{ a.id_registro or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="nota">No hay eventos de auditoría que coincidan con el filtro.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block titulo %}Nueva factura · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Facturación / Nueva factura{% endblock %}
+{% block contenido %}
+<link rel="stylesheet" href="{{ url_for('static',filename='factura.css') }}">
+<div class="page-head"><div><h1>Nueva factura interna</h1><p>Uso interno · Sin autorización del SRI</p></div>
+<a class="btn-outline" href="{{ url_for('factura_nueva') }}">+ Nueva</a></div>
+<form id="emision" method="post" action="{{ url_for('factura_generar',id_reserva=r.id_reserva if r else none) }}">
+<input type="hidden" name="csrf" value="{{ token_csrf() }}">
+<input type="hidden" name="solicitud" value="{{ solicitud }}">
+{% macro campo(k,t,v='',lim=100,tipo='text',req=false) %}
+<label>{{ t }}<input name="{{ k }}" type="{{ tipo }}" maxlength="{{ lim }}" value="{{ form.get(k,v or '') }}" {% if req %}required{% endif %}></label>
+{% endmacro %}
+<section class="card documento">
+<header>
+<div class="doc-titulo"><h2>FACTURA</h2><span>USD · Numeración automática</span></div>
+<div class="doc-grid">
+{{ campo('establecimiento','Establecimiento','Hotel Edificio Torrico',100,'text',true) }}
+{{ campo('punto','Punto de emisión','Recepción',50,'text',true) }}
+<label>Fecha de emisión<input type="date" name="fecha" value="{{ form.get('fecha',hoy) }}" max="{{ hoy }}" required></label>
+</div>
+<div class="doc-opciones">
+<label>Reserva opcional<select id="origen"><option value="{{ url_for('factura_nueva') }}">Sin reserva</option>
+{% for item in pendientes %}<option value="{{ url_for('factura_nueva',reserva=item.id_reserva) }}" {{ 'selected' if r and item.id_reserva==r.id_reserva }}>{{ item.codigo }} · {{ item.huesped }} · Hab. {{ item.numero }}</option>{% endfor %}
+</select></label>
+<label>Buscar huésped<input type="search" id="buscar-cliente" list="clientes" placeholder="Nombre o cédula" autocomplete="off"><datalist id="clientes"></datalist></label>
+<button type="button" id="consumidor">Consumidor final</button>
+</div>
+<div class="doc-grid">
+{{ campo('destinatario','Cliente o razón social',r.huesped if r else 'CONSUMIDOR FINAL',180,'text',true) }}
+{{ campo('identificacion','Cédula, RUC o pasaporte',r.cedula if r else '9999999999999',20,'text',true) }}
+{{ campo('telefono','Teléfono',r.telefono if r else '',30,'tel') }}
+{{ campo('direccion','Dirección','',200) }}
+{{ campo('correo','Correo electrónico',r.correo if r else '',150,'email') }}
+{{ campo('guia','Guía de remisión','',50) }}
+</div>
+{% if r %}<p>{{ r.codigo }} · {{ r.huesped }} · Hospedaje original ${{ '%.2f'|format(r.hospedaje) }}</p>{% endif %}
+</header>
+<div class="doc-body">
+<datalist id="conceptos"><option>Hospedaje habitación simple</option><option>Hospedaje habitación doble</option><option>Hospedaje suite</option><option>Alquiler mensual</option></datalist>
+<div class="doc-scroll">
+<table><thead><tr><th>Descripción</th><th>Cant.</th><th>Precio ($)</th><th>Desc. %</th><th>IVA %</th><th>Subtotal</th><th></th></tr></thead>
+<tbody id="lineas">
+{% for texto,cant,precio,desc,iva in lineas %}
+<tr>
+<td><input aria-label="Descripción" name="descripcion" list="conceptos" value="{{ texto }}" placeholder="Escribe o elige un concepto" maxlength="120" required></td>
+{% for nombre,etiqueta,valor,minimo,maximo,paso in [('cantidad','Cantidad',cant,1,999999,1),('precio','Precio',precio,0,999999.99,0.01),('descuento_pct','Descuento porcentual',desc,0,100,0.01),('iva_pct','IVA porcentual',iva,0,100,0.01)] %}
+<td><input type="number" aria-label="{{ etiqueta }}" name="{{ nombre }}" value="{{ valor }}" min="{{ minimo }}" max="{{ maximo }}" step="{{ paso }}" required></td>
+{% endfor %}
+<td><output>$0.00</output></td><td><button type="button" class="quitar" aria-label="Quitar concepto">×</button></td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+<button class="btn-outline" id="agregar" type="button">+ Agregar concepto</button>
+<div class="doc-pie"><div>
+<details open><summary>Forma de pago</summary>
+<div id="pagos">
+{% for metodo,monto in pagos %}
+<div class="pago"><select aria-label="Método de pago" name="metodo"><option value="">Sin pago</option>{% for k,v in metodos.items() %}<option value="{{ k }}" {{ 'selected' if k==metodo }}>{{ v }}</option>{% endfor %}</select>
+<input type="number" aria-label="Monto recibido" name="pago" min="0" max="99999999.99" step="0.01" value="{{ monto }}" required>
+<button type="button" class="quitar" aria-label="Quitar pago">×</button></div>
+{% endfor %}
+</div>
+<button type="button" class="link-accion" id="otro-pago">+ Agregar pago</button>
+</details>
+<details {{ 'open' if form.get('notas') }}><summary>Información adicional</summary>
+<textarea aria-label="Observaciones" name="notas" maxlength="1000" rows="3" placeholder="Observaciones del comprobante">{{ form.get('notas','') }}</textarea></details>
+</div>
+<dl aria-live="polite">
+{% for clave,titulo in [('subtotal','Subtotal'),('descuento','Descuento'),('base','Base sin IVA'),('gravado','Base con IVA'),('iva','IVA'),('total','Total a pagar'),('pagado','Pagos'),('saldo','Saldo')] %}
+<div class="{{ clave }}"><dt>{{ titulo }}</dt><dd id="f-{{ clave }}">$0.00</dd></div>
+{% endfor %}
+</dl></div>
+<div class="pie-emision"><label><input type="checkbox" name="confirmar" value="si" required> Confirmo los datos, el importe acordado y los pagos recibidos.</label>
+<button type="submit" class="btn-dorado">Emitir factura interna</button></div>
+</div></section>
+</form>
+<script src="{{ url_for('static',filename='factura.js') }}" defer></script>
+{% endblock %}

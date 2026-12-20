@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Tareas · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Tareas{% endblock %}
+{% block contenido %}
+<div class="page-head"><div><h1>{{ 'Mis tareas' if rol == 'personal' else 'Tareas del personal' }}</h1></div></div>
+{% if rol == 'administrador' %}
+<section class="card">
+  <h2 class="card-title">Solicitar mantenimiento</h2>
+  <form method="post" action="{{ url_for('tarea_mantenimiento') }}" class="form-grid form-inline">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+    <div class="field"><label for="habitacion">Habitación</label><select id="habitacion" name="id_habitacion" required>
+      {% for h in habitaciones %}<option value="{{ h.id_habitacion }}">{{ h.numero }}</option>{% endfor %}
+    </select></div>
+    <div class="field"><label for="descripcion">Descripción</label><input id="descripcion" name="descripcion" maxlength="200" required></div>
+    <div class="field"><label for="prioridad">Prioridad</label><select id="prioridad" name="prioridad"><option value="normal">Normal</option><option value="alta">Alta</option><option value="baja">Baja</option></select></div>
+    <div class="field"><label for="fecha-limite">Fecha límite</label><input id="fecha-limite" name="fecha_limite" type="date"></div>
+    <div><button class="btn-dorado">Crear tarea</button></div>
+  </form>
+</section>
+{% endif %}
+<div class="card">
+  <form method="get" class="form-grid form-inline">
+    <div class="field"><label for="estado">Estado</label><select id="estado" name="estado">
+      <option value="">Todos</option>
+      {% for valor, etiqueta in estados.items() %}<option value="{{ valor }}" {{ 'selected' if estado == valor }}>{{ etiqueta }}</option>{% endfor %}
+    </select></div>
+    <div><button class="btn-outline">Filtrar</button></div>
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Tarea</th><th>Habitación</th><th>Programada</th><th>Responsable</th><th>Estado</th><th>Acciones</th></tr></thead>
+    <tbody>
+    {% for t in tareas %}
+      <tr>
+        <td><strong>{{ t.tipo|capitalize }}</strong><br>{{ t.descripcion or '' }}<br><span class="badge {{ 'cancelada' if t.prioridad == 'alta' else 'pendiente' }}">{{ t.prioridad|capitalize }}</span></td>
+        <td>{{ t.numero or '—' }}</td><td>{{ t.fecha_programada|fecha_corta }}{% if t.fecha_limite %}<br><small>Límite {{ t.fecha_limite|fecha_corta }}</small>{% endif %}</td><td>{{ t.responsable or 'Sin asignar' }}</td>
+        <td>{{ estados[t.estado] }}{% if t.fecha_completada %}<br><small>{{ t.fecha_completada|fecha_corta }}</small>{% endif %}</td>
+        <td>
+          {% if t.estado != 'completada' %}
+            {% if rol == 'administrador' and empleados %}
+            <form method="post" action="{{ url_for('tarea_asignar', id_tarea=t.id_tarea) }}" class="acciones-inline">
+              <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+              <select name="id_empleado" aria-label="Responsable de la tarea {{ t.id_tarea }}" required>
+                <option value="">Seleccionar</option>
+                {% for e in empleados %}<option value="{{ e.id_empleado }}" {{ 'selected' if e.id_empleado == t.id_empleado }}>{{ e.nombres }} {{ e.apellidos }}</option>{% endfor %}
+              </select>
+              <button class="link-accion">Asignar</button>
+            </form>
+            {% endif %}
+            {% if t.propia or rol == 'administrador' %}
+            <form method="post" action="{{ url_for('tarea_estado', id_tarea=t.id_tarea) }}" class="acciones-inline">
+              <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+              {% if t.estado == 'pendiente' %}<button class="link-accion" name="estado" value="en_proceso">Iniciar</button>{% endif %}
+              <button class="btn-dorado" name="estado" value="completada">Completar</button>
+            </form>
+            {% else %}—{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="nota">No hay tareas para este filtro.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

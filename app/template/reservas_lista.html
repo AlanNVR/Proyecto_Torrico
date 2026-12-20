@@ -1,23 +1,212 @@
-{% extends "base.html" %}{% block titulo %}Reservas · Hotel Torrico{% endblock %}
+{% extends "base.html" %}
+{% block titulo %}Reservas · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Reservas{% endblock %}
+
 {% block contenido %}
 <div class="page-head">
-  <h2>📅 Reservas</h2>
-  <a class="btn" href="{{ url_for('reserva_crear') }}">+ Nueva reserva</a>
+  <div>
+    <h1>Gestión de reservas</h1>
+    <p>Registra, consulta, edita o cancela las reservas del hotel.</p>
+  </div>
+  <a class="btn-dorado" href="{{ url_for('disponibilidad') }}"><span class="icono" data-icono="mas" aria-hidden="true"></span> Nueva reserva</a>
 </div>
-<div class="card buscador"><form method="get" class="fila">
-  <div><input name="codigo" value="{{ codigo }}" placeholder="Consultar por código (ej. RES-0001)…"></div>
-  <div class="fijo"><button>Consultar</button></div>
-</form></div>
-<div class="card tabla-card"><div class="tabla-wrap">
-<table><thead><tr><th>Código</th><th>Huésped</th><th>Hab.</th><th>Entrada</th><th>Salida</th><th>Estado</th><th>Total est.</th><th>Acciones</th></tr></thead><tbody>
-{% for r in reservas %}<tr><td class="celda-numero">{{ r.codigo }}</td><td>{{ r.apellidos }} {{ r.nombres }}</td><td>{{ r.numero }}</td>
-<td>{{ r.fecha_entrada }}</td><td>{{ r.fecha_salida }}</td>
-<td><span class="badge {{ 'b-verde' if r.estado == 'confirmada' else 'b-azul' if r.estado == 'finalizada' else 'b-gris' if r.estado == 'cancelada' else 'b-ambar' }}">{{ r.estado }}</span></td>
-<td>$ {{ '%.2f'|format(r.total_estimado) }}</td>
-<td class="acciones"><a class="btn sec sm" href="{{ url_for('reserva_editar', id_reserva=r.id_reserva) }}">Editar</a>
-<form class="inline" method="post" action="{{ url_for('reserva_eliminar', id_reserva=r.id_reserva) }}"
- onsubmit="return confirm('¿Eliminar esta reserva?')"><button class="peligro sm">Eliminar</button></form></td></tr>
-{% else %}<tr><td colspan="8" class="vacio"><span class="icono">📅</span>No se encontraron reservas.</td></tr>{% endfor %}
-</tbody></table>
-</div></div>
+
+<div class="card">
+  <form class="filter-bar" method="get">
+    <input class="search-grow" type="search" name="q" data-busqueda="reservas" value="{{ q }}" placeholder="Código o nombre del huésped">
+    <input type="date" name="entrada" value="{{ entrada }}" title="Fecha de entrada">
+    <select name="estado" onchange="this.form.submit()">
+      <option value="">Estado</option>
+      {% for e in estados %}
+      <option value="{{ e }}" {{ 'selected' if estado == e }}>{{ 'Confirmada / alojado' if e == 'confirmada' else e|capitalize }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn-outline" type="submit">Filtrar</button>
+    <a class="btn-outline" href="{{ url_for('reservas_listar') }}" style="color: var(--dorado-hover);">Limpiar filtros</a>
+  </form>
+</div>
+
+<p class="meta-count">{{ reservas|length }} reservas registradas</p>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Huésped</th>
+          <th>Habitación</th>
+          <th>Entrada</th>
+          <th>Salida</th>
+          <th>Personas</th>
+          <th>Total</th>
+          <th>Estado</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in reservas %}
+        <tr>
+          <td><a class="code-gold" href="{{ url_for('reserva_detalle', id_reserva=r.id_reserva) }}" style="text-decoration:none;">{{ r.codigo }}</a></td>
+          <td>{{ r.nombres }} {{ r.apellidos }}</td>
+          <td>{{ r.numero }} · {{ r.tipo_hab|capitalize }}</td>
+          <td>{{ r.fecha_entrada|fecha_sin_anio }}</td>
+          <td>{{ r.fecha_salida|fecha_sin_anio }}</td>
+          <td>{{ r.num_huespedes }}</td>
+          <td>${{ '%.2f'|format(r.total_mostrar or 0) }}</td>
+          <td><span class="badge {{ r.estado }}">{{ 'Alojado' if r.estado == 'confirmada' and r.entrada_real else r.estado|capitalize }}</span></td>
+          <td>
+            <div class="acciones-inline">
+              <a class="link-accion" href="{{ url_for('reserva_detalle', id_reserva=r.id_reserva) }}">Ver</a>
+              {% if r.estado in ['pendiente', 'confirmada'] and not r.entrada_real %}
+              <span>·</span>
+              <button type="button" class="link-accion"
+                onclick="abrirModalEditarReserva({{ r.id_reserva }}, {{ r.codigo|string|tojson|forceescape }}, {{ r.fecha_entrada|string|tojson|forceescape }}, {{ r.fecha_salida|string|tojson|forceescape }}, {{ r.num_huespedes }}, {{ r.estado|string|tojson|forceescape }})">
+                Editar
+              </button>
+              <span>·</span>
+              <form method="post" action="{{ url_for('reserva_cancelar', id_reserva=r.id_reserva) }}" style="display:inline" onsubmit="return confirm('¿Cancelar la reserva seleccionada?');">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+                <button class="link-accion peligro" type="submit">Cancelar</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="nota">No hay reservas que coincidan con el filtro.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Nueva Reserva -->
+<div id="modal-reserva" class="modal-backdrop" onclick="if(event.target===this) cerrarModalReserva()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2>Nueva reserva</h2>
+        <p>Asigna huésped, habitación, fechas de estadía y personas.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="cerrarModalReserva()" aria-label="Cerrar"><span class="icono" data-icono="cerrar" aria-hidden="true"></span></button>
+    </div>
+
+    <form method="post" action="{{ url_for('reserva_crear') }}">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <div class="form-grid">
+        <div class="field">
+          <label>Huésped</label>
+          <select name="id_huesped" required>
+            <option value="">— Seleccione —</option>
+            {% for g in huespedes %}
+            <option value="{{ g.id_huesped }}">{{ g.cedula }} — {{ g.apellidos }} {{ g.nombres }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Habitación</label>
+          <select name="id_habitacion" required>
+            <option value="">— Seleccione —</option>
+            {% for h in habitaciones %}
+            <option value="{{ h.id_habitacion }}">{{ h.numero }} — {{ h.tipo|capitalize }} (cap. {{ h.capacidad }} · ${{ h.tarifa_noche }}){{ ' · mantenimiento' if h.estado == 'mantenimiento' }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Fecha de entrada</label>
+          <input type="date" name="fecha_entrada" required>
+        </div>
+        <div class="field">
+          <label>Fecha de salida</label>
+          <input type="date" name="fecha_salida" required>
+        </div>
+        <div class="field">
+          <label>Número de huéspedes</label>
+          <input type="number" name="num_huespedes" min="1" max="10" value="1" required>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-dorado" type="submit">Guardar reserva</button>
+        <button type="button" class="btn-outline" onclick="cerrarModalReserva()">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Editar Reserva -->
+<div id="modal-reserva-editar" class="modal-backdrop" onclick="if(event.target===this) cerrarModalEditarReserva()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2 id="mres-titulo">Editar reserva</h2>
+        <p>Actualiza las fechas, número de personas o el estado.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="cerrarModalEditarReserva()" aria-label="Cerrar"><span class="icono" data-icono="cerrar" aria-hidden="true"></span></button>
+    </div>
+
+    <form id="form-reserva-editar" method="post">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <div class="form-grid">
+        <div class="field">
+          <label>Fecha de entrada</label>
+          <input id="mres-entrada" type="date" name="fecha_entrada" required>
+        </div>
+        <div class="field">
+          <label>Fecha de salida</label>
+          <input id="mres-salida" type="date" name="fecha_salida" required>
+        </div>
+        <div class="field">
+          <label>Número de huéspedes</label>
+          <input id="mres-personas" type="number" name="num_huespedes" min="1" max="10" required>
+        </div>
+        <div class="field">
+          <label>Estado</label>
+          <select id="mres-estado" name="estado" disabled>
+            {% for e in estados %}
+            <option value="{{ e }}">{{ 'Confirmada / alojado' if e == 'confirmada' else e|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-dorado" type="submit">Guardar cambios</button>
+        <button type="button" class="btn-outline" onclick="cerrarModalEditarReserva()">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const modalR = document.getElementById('modal-reserva');
+const modalRE = document.getElementById('modal-reserva-editar');
+
+function abrirModalNuevaReserva() {
+  modalR.classList.add('abierto');
+}
+function cerrarModalReserva() {
+  modalR.classList.remove('abierto');
+}
+function abrirModalEditarReserva(id, codigo, entrada, salida, personas, estado) {
+  document.getElementById('mres-titulo').textContent = `Editar reserva ${codigo}`;
+  document.getElementById('form-reserva-editar').action = `/reservas/${id}/editar`;
+  document.getElementById('mres-entrada').value = entrada;
+  document.getElementById('mres-salida').value = salida;
+  document.getElementById('mres-personas').value = personas;
+  document.getElementById('mres-estado').value = estado;
+  modalRE.classList.add('abierto');
+}
+function cerrarModalEditarReserva() {
+  modalRE.classList.remove('abierto');
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    cerrarModalReserva();
+    cerrarModalEditarReserva();
+  }
+});
+if (new URLSearchParams(window.location.search).get('nuevo') === '1') {
+  window.location.href = "{{ url_for('disponibilidad') }}";
+}
+</script>
 {% endblock %}

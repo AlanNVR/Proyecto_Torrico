@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block titulo %}Usuarios · Hotel Edificio Torrico{% endblock %}
+{% block breadcrumb %}Usuarios del sistema{% endblock %}
+
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Gestión de usuarios</h1>
+    <p>Administra los accesos del personal al panel administrativo.</p>
+  </div>
+  <button type="button" class="btn-dorado" onclick="abrirModalNuevoUsuario()"><span class="icono" data-icono="mas" aria-hidden="true"></span> Nuevo usuario</button>
+</div>
+
+<p class="meta-count">{{ usuarios|length }} usuarios registrados</p>
+
+<form method="get" class="card filter-bar">
+  <input type="search" name="q" class="search-grow" data-busqueda="usuarios" value="{{ q }}" placeholder="Buscar por usuario o nombre">
+  <button class="btn-outline" type="submit">Buscar</button>
+</form>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Usuario</th>
+          <th>Empleado</th>
+          <th>Cargo</th>
+          <th>Rol</th>
+          <th>Último acceso</th>
+          <th>Estado</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in usuarios %}
+        <tr>
+          <td class="code-gold">{{ u.nombre_usuario }}</td>
+          <td>{{ u.nombres }} {{ u.apellidos }}<br><small style="color:var(--texto-suave);">{{ u.cedula }}</small></td>
+          <td style="text-transform: capitalize;">{{ u.cargo }}</td>
+          <td><span class="badge {{ 'vip' if u.rol == 'administrador' else 'frecuente' }}">{{ u.rol }}</span></td>
+          <td>{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else 'Nunca' }}</td>
+          <td>
+            <span class="badge {{ 'disponible' if u.activo else 'mantenimiento' }}">
+              {{ 'Activo' if u.activo else 'Inactivo' }}
+            </span>
+          </td>
+          <td>
+            <div class="acciones-inline">
+              <button type="button" class="link-accion"
+                onclick="abrirModalClave({{ u.id_usuario }}, {{ u.nombre_usuario|string|tojson|forceescape }})">
+                Clave
+              </button>
+              {% if u.id_usuario != session.get('usuario_id') %}
+              <span>·</span>
+              <form method="post" action="{{ url_for('usuario_toggle_estado', id_usuario=u.id_usuario) }}" style="display:inline">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+                <button class="link-accion {{ 'peligro' if u.activo }}" type="submit">
+                  {{ 'Desactivar' if u.activo else 'Activar' }}
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="nota">No hay usuarios registrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Nuevo Usuario -->
+<div id="modal-usuario" class="modal-backdrop" onclick="if(event.target===this) cerrarModalUsuario()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2>Nuevo usuario del sistema</h2>
+        <p>Registra los datos del empleado y su cuenta de acceso.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="cerrarModalUsuario()" aria-label="Cerrar"><span class="icono" data-icono="cerrar" aria-hidden="true"></span></button>
+    </div>
+    <form method="post" action="{{ url_for('usuario_crear') }}">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <div class="form-grid">
+        <div class="field">
+          <label>Cédula</label>
+          <input name="cedula" maxlength="10" required placeholder="10 dígitos">
+        </div>
+        <div class="field">
+          <label>Teléfono</label>
+          <input name="telefono" placeholder="Ej. 0991234567">
+        </div>
+        <div class="field">
+          <label>Nombres</label>
+          <input name="nombres" required>
+        </div>
+        <div class="field">
+          <label>Apellidos</label>
+          <input name="apellidos" required>
+        </div>
+        <div class="field">
+          <label>Nombre de usuario</label>
+          <input name="nombre_usuario" required placeholder="Ej. jperez">
+        </div>
+        <div class="field">
+          <label>Rol</label>
+          <select name="rol" required>
+            <option value="recepcionista">Recepcionista</option>
+            <option value="administrador">Administrador</option>
+            <option value="personal">Personal</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Contraseña</label>
+          <input type="password" name="clave" minlength="12" required placeholder="Mínimo 12 caracteres">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-dorado" type="submit">Crear usuario</button>
+        <button type="button" class="btn-outline" onclick="cerrarModalUsuario()">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Cambiar Contraseña -->
+<div id="modal-clave" class="modal-backdrop" onclick="if(event.target===this) cerrarModalClave()">
+  <div class="modal-card" style="max-width:420px;">
+    <div class="modal-head">
+      <div>
+        <h2 id="mc-titulo">Cambiar contraseña</h2>
+        <p>Define una nueva clave de acceso.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="cerrarModalClave()" aria-label="Cerrar"><span class="icono" data-icono="cerrar" aria-hidden="true"></span></button>
+    </div>
+    <form id="form-clave" method="post">
+    <input type="hidden" name="csrf" value="{{ token_csrf() }}">
+      <div class="field">
+        <label>Nueva contraseña</label>
+        <input type="password" name="clave" minlength="12" required placeholder="Mínimo 12 caracteres">
+      </div>
+      <div class="form-actions">
+        <button class="btn-dorado" type="submit">Actualizar clave</button>
+        <button type="button" class="btn-outline" onclick="cerrarModalClave()">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function abrirModalNuevoUsuario() {
+  document.getElementById('modal-usuario').classList.add('abierto');
+}
+function cerrarModalUsuario() {
+  document.getElementById('modal-usuario').classList.remove('abierto');
+}
+function abrirModalClave(id, usuario) {
+  document.getElementById('mc-titulo').textContent = `Nueva clave para ${usuario}`;
+  document.getElementById('form-clave').action = `/usuarios/${id}/clave`;
+  document.getElementById('modal-clave').classList.add('abierto');
+}
+function cerrarModalClave() {
+  document.getElementById('modal-clave').classList.remove('abierto');
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { cerrarModalUsuario(); cerrarModalClave(); }
+});
+</script>
+{% endblock %}

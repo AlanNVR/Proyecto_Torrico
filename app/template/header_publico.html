@@ -1,0 +1,16 @@
+<header class="pub-header">
+  <div class="pub-header-inner">
+    <a class="pub-brand" href="{{ url_for('sitio_publico') }}">
+      <div class="logo-box">ET</div>
+      <div><strong>HOTEL EDIFICIO TORRICO</strong><small>HOSPEDAJES · QUEVEDO</small></div>
+    </a>
+    <nav class="pub-nav" aria-label="Menú principal">
+      <a href="{{ url_for('sitio_publico', _anchor='inicio') }}">Inicio</a>
+      <a href="{{ url_for('sitio_publico', _anchor='habitaciones') }}">Habitaciones</a>
+      <a href="{{ url_for('sitio_publico', _anchor='servicios') }}">Comodidades</a>
+      <a href="{{ url_for('sitio_publico', _anchor='contacto') }}">Nosotros y contacto</a>
+      <a href="{{ url_for('disponibilidad_publica') }}" {% if request.endpoint == 'disponibilidad_publica' %}aria-current="page"{% endif %}>Consultar disponibilidad</a>
+      <a href="{{ url_for('inicio') }}" class="btn-panel-link">Panel recepción</a>
+    </nav>
+  </div>
+</header>
