@@ -1,49 +1,32 @@
--- =====================================================================
--- HOTEL EDIFICIO TORRICO - SCRIPT COMPLETO Y LIMPIO PARA SUPABASE / GITHUB
--- Incluye:
---   * Esquema completo de 14 tablas (sin ALTER TABLE posteriores)
---   * Indices de apoyo e integridad
---   * Datos iniciales de prueba
---   * 50 elementos programables (10 funciones, 10 triggers, 10 cursores,
---     10 vistas y 10 procedimientos almacenados)
--- Ejecutar UNA SOLA VEZ en una base de datos/proyecto limpio en Supabase.
--- =====================================================================
+-- HOTEL EDIFICIO TORRICO  |  Instalación completa  |  Versión 005
+-- PostgreSQL 14+ / Supabase. Ejecutar el archivo entero en una base nueva.
+-- La aplicación debe usar DB_SCHEMA=torrico. Crear el primer administrador desde Flask.
+-- No contiene cuentas, contraseñas, huéspedes ni operaciones de ejemplo.
+-- Los estados de las habitaciones son los iniciales, no una copia de producción.
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL TIME ZONE 'America/Guayaquil';
+SELECT pg_advisory_xact_lock(778210, 10);
 
--- Asegura que PostgreSQL encuentre los operadores de btree_gist en Supabase.
-SET LOCAL search_path TO public, extensions;
-
--- ---------------------------------------------------------------------
--- 0. Comprobacion previa: evitar instalaciones sobre tablas existentes.
--- ---------------------------------------------------------------------
 DO $$
 BEGIN
-    IF EXISTS (
-        SELECT 1
-        FROM pg_tables
-        WHERE schemaname = 'public'
-          AND tablename IN (
-              'habitacion', 'huesped', 'reserva', 'configuracion',
-              'empleado', 'usuario', 'tarea_personal', 'servicio',
-              'consumo', 'factura', 'detalle_factura', 'pago',
-              'historial_estado_habitacion', 'auditoria'
-          )
-    ) THEN
-        RAISE EXCEPTION
-            'Instalacion cancelada: ya existen una o mas tablas de Hotel Torrico en public. Use una base limpia o revise la instalacion existente.';
+    IF EXISTS (SELECT FROM pg_class WHERE relnamespace = to_regnamespace('torrico'))
+       OR to_regclass('public.reserva') IS NOT NULL
+       OR to_regclass('public.habitacion') IS NOT NULL THEN
+        RAISE EXCEPTION 'Instalación cancelada. Utiliza una base nueva sin tablas del hotel.';
     END IF;
-END
-$$;
+END $$;
 
--- ---------------------------------------------------------------------
--- 1. Extension necesaria para la restriccion de reservas sin solapamiento
--- ---------------------------------------------------------------------
+CREATE SCHEMA IF NOT EXISTS torrico;
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;
+SET LOCAL search_path = torrico, extensions, pg_temp;
 
--- ---------------------------------------------------------------------
--- 2. ESQUEMA COMPLETO DE LAS 14 TABLAS
--- ---------------------------------------------------------------------
+-- ======================================================================
+-- 01. Tablas y reglas de integridad
+-- ======================================================================
+
 CREATE TABLE habitacion (
     id_habitacion   SERIAL PRIMARY KEY,
     numero          VARCHAR(10) NOT NULL UNIQUE,
@@ -53,11 +36,12 @@ CREATE TABLE habitacion (
     estado          VARCHAR(20) NOT NULL DEFAULT 'disponible',
     ultima_limpieza TIMESTAMP,
     CONSTRAINT habitacion_tipo_chk
-        CHECK (tipo IN ('simple','doble','triple','suite','familiar')),
+        CHECK (tipo IN ('simple','doble','suite')),
     CONSTRAINT habitacion_estado_chk
-        CHECK (estado IN ('disponible','ocupada','mantenimiento')),
+        CHECK (estado IN ('disponible','ocupada','mantenimiento','limpieza')),
     CONSTRAINT habitacion_capacidad_chk
-        CHECK (capacidad BETWEEN 1 AND 10),
+        CHECK ((tipo IN ('simple','suite') AND capacidad BETWEEN 1 AND 2)
+            OR (tipo = 'doble' AND capacidad BETWEEN 2 AND 4)),
     CONSTRAINT habitacion_tarifa_chk
         CHECK (tarifa_noche > 0 AND tarifa_noche <= 9999.99)
 );
@@ -93,7 +77,11 @@ CREATE TABLE reserva (
             id_habitacion WITH =,
             daterange(fecha_entrada, fecha_salida, '[)') WITH &&
         )
-        WHERE (estado IN ('pendiente', 'confirmada'))
+        WHERE (estado IN ('pendiente', 'confirmada')),
+    entrada_real TIMESTAMPTZ,
+    salida_real TIMESTAMPTZ,
+    vence_pendiente TIMESTAMPTZ,
+    noches_facturadas INT CHECK (noches_facturadas > 0)
 );
 
 CREATE TABLE configuracion (
@@ -136,7 +124,9 @@ CREATE TABLE tarea_personal (
     estado           VARCHAR(15) NOT NULL DEFAULT 'pendiente'
         CHECK (estado IN ('pendiente','en_proceso','completada')),
     fecha_creacion   TIMESTAMP NOT NULL DEFAULT now(),
-    fecha_completada TIMESTAMP
+    fecha_completada TIMESTAMP,
+    prioridad VARCHAR(10) NOT NULL DEFAULT 'normal' CHECK (prioridad IN ('baja','normal','alta')),
+    fecha_limite DATE
 );
 
 CREATE TABLE servicio (
@@ -159,8 +149,8 @@ CREATE TABLE consumo (
 CREATE TABLE factura (
     id_factura       SERIAL PRIMARY KEY,
     numero           VARCHAR(17) NOT NULL UNIQUE,
-    id_reserva       INT NOT NULL REFERENCES reserva(id_reserva),
-    id_huesped       INT NOT NULL REFERENCES huesped(id_huesped),
+    id_reserva       INT REFERENCES reserva(id_reserva),
+    id_huesped       INT REFERENCES huesped(id_huesped),
     fecha_emision    TIMESTAMP NOT NULL DEFAULT now(),
     subtotal         NUMERIC(10,2) NOT NULL DEFAULT 0,
     descuento        NUMERIC(10,2) NOT NULL DEFAULT 0,
@@ -168,7 +158,16 @@ CREATE TABLE factura (
     total            NUMERIC(10,2) NOT NULL DEFAULT 0,
     estado           VARCHAR(10) NOT NULL DEFAULT 'emitida'
         CHECK (estado IN ('emitida','pagada','anulada')),
-    motivo_anulacion VARCHAR(200)
+    motivo_anulacion VARCHAR(200),
+    destinatario VARCHAR(180),
+    identificacion_destinatario VARCHAR(20),
+    solicitud_emision UUID,
+    datos_emision JSONB,
+    CONSTRAINT factura_origen_chk CHECK (
+        (id_reserva IS NOT NULL AND id_huesped IS NOT NULL) OR
+        (id_reserva IS NULL AND solicitud_emision IS NOT NULL AND
+         destinatario IS NOT NULL AND identificacion_destinatario IS NOT NULL)
+    )
 );
 
 CREATE TABLE detalle_factura (
@@ -177,7 +176,9 @@ CREATE TABLE detalle_factura (
     descripcion     VARCHAR(120) NOT NULL,
     cantidad        INT NOT NULL CHECK (cantidad > 0),
     precio_unitario NUMERIC(8,2) NOT NULL,
-    subtotal        NUMERIC(10,2) NOT NULL
+    subtotal        NUMERIC(10,2) NOT NULL,
+    descuento_pct NUMERIC(5,2) CHECK (descuento_pct BETWEEN 0 AND 100),
+    iva_pct NUMERIC(5,2) CHECK (iva_pct BETWEEN 0 AND 100)
 );
 
 CREATE TABLE pago (
@@ -186,16 +187,18 @@ CREATE TABLE pago (
     monto      NUMERIC(10,2) NOT NULL CHECK (monto > 0),
     metodo     VARCHAR(15) NOT NULL
         CHECK (metodo IN ('efectivo','tarjeta','transferencia')),
-    fecha_pago TIMESTAMP NOT NULL DEFAULT now()
+    fecha_pago TIMESTAMP NOT NULL DEFAULT now(),
+    solicitud UUID DEFAULT NULLIF(current_setting('torrico.solicitud_pago', TRUE), '')::UUID
 );
 
 CREATE TABLE historial_estado_habitacion (
     id_historial    SERIAL PRIMARY KEY,
-    id_habitacion   INT NOT NULL REFERENCES habitacion(id_habitacion),
+    id_habitacion   INT REFERENCES habitacion(id_habitacion) ON DELETE SET NULL,
     estado_anterior VARCHAR(20) NOT NULL,
     estado_nuevo    VARCHAR(20) NOT NULL,
     usuario         VARCHAR(60) NOT NULL,
-    fecha_cambio    TIMESTAMP NOT NULL DEFAULT now()
+    fecha_cambio    TIMESTAMP NOT NULL DEFAULT now(),
+    numero_habitacion VARCHAR(10)
 );
 
 CREATE TABLE auditoria (
@@ -209,185 +212,142 @@ CREATE TABLE auditoria (
     fecha            TIMESTAMP NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------
--- 3. INDICES DE APOYO PARA REPORTES E INTEGRIDAD
--- ---------------------------------------------------------------------
+CREATE TABLE sitio_publico (
+    id_sitio SMALLINT PRIMARY KEY CHECK (id_sitio = 1),
+    contenido JSONB NOT NULL CHECK (jsonb_typeof(contenido) = 'object'),
+    actualizado_por VARCHAR(60) NOT NULL,
+    actualizado_en TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE migracion_sistema (
+    version INT PRIMARY KEY, instalada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sitio_imagen (
+    clave text PRIMARY KEY CHECK (clave IN ('portada','simple','doble','suite')),
+    datos bytea NOT NULL CHECK (octet_length(datos) BETWEEN 1 AND 5242880),
+    mime text NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+    actualizado_en timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE solicitud_reserva (
+    id_solicitud SERIAL PRIMARY KEY,
+    nombre VARCHAR(120) NOT NULL,
+    telefono VARCHAR(15) NOT NULL,
+    entrada DATE NOT NULL, salida DATE NOT NULL CHECK (salida > entrada),
+    personas INT NOT NULL CHECK (personas BETWEEN 1 AND 4),
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('simple','doble','suite')),
+    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','atendida','descartada')),
+    creada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE alquiler_mensual (
+    id_alquiler SERIAL PRIMARY KEY,
+    id_habitacion INT NOT NULL REFERENCES habitacion(id_habitacion),
+    id_huesped INT NOT NULL REFERENCES huesped(id_huesped),
+    entrada DATE NOT NULL, salida DATE NOT NULL CHECK (salida > entrada),
+    tarifa NUMERIC(10,2) NOT NULL CHECK (tarifa > 0),
+    activo BOOLEAN NOT NULL DEFAULT true,
+    creado TIMESTAMPTZ NOT NULL DEFAULT now(),
+    EXCLUDE USING gist (id_habitacion WITH =, daterange(entrada, salida, '[)') WITH &&) WHERE (activo)
+);
+
+CREATE TABLE cobro_alquiler (
+    id_cobro SERIAL PRIMARY KEY,
+    id_alquiler INT NOT NULL REFERENCES alquiler_mensual(id_alquiler),
+    periodo DATE NOT NULL,
+    monto NUMERIC(10,2) NOT NULL CHECK (monto > 0),
+    metodo VARCHAR(20) NOT NULL CHECK (metodo IN ('efectivo','tarjeta','transferencia')),
+    fecha TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE(id_alquiler, periodo)
+);
+
+-- ======================================================================
+-- 02. Índices y acceso a las tablas
+-- ======================================================================
+
 CREATE UNIQUE INDEX factura_reserva_vigente_uk
     ON factura(id_reserva) WHERE estado <> 'anulada';
 CREATE INDEX reserva_fechas_idx  ON reserva(fecha_entrada, fecha_salida);
 CREATE INDEX consumo_reserva_idx ON consumo(id_reserva);
 CREATE INDEX pago_factura_idx    ON pago(id_factura);
-CREATE INDEX tarea_estado_idx    ON tarea_personal(estado, fecha_programada);
+CREATE INDEX tarea_estado_idx ON tarea_personal(estado, fecha_programada);
+CREATE UNIQUE INDEX pago_solicitud_uk ON pago(solicitud) WHERE solicitud IS NOT NULL;
+CREATE UNIQUE INDEX factura_solicitud_emision_uk ON factura(solicitud_emision);
 
--- ---------------------------------------------------------------------
--- 4. DATOS INICIALES DEL SISTEMA
--- ---------------------------------------------------------------------
+-- Flask se conecta con el rol propietario. No se concede acceso público por la API.
+ALTER TABLE habitacion ENABLE ROW LEVEL SECURITY;
+ALTER TABLE huesped ENABLE ROW LEVEL SECURITY;
+ALTER TABLE reserva ENABLE ROW LEVEL SECURITY;
+ALTER TABLE configuracion ENABLE ROW LEVEL SECURITY;
+ALTER TABLE empleado ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usuario ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tarea_personal ENABLE ROW LEVEL SECURITY;
+ALTER TABLE servicio ENABLE ROW LEVEL SECURITY;
+ALTER TABLE consumo ENABLE ROW LEVEL SECURITY;
+ALTER TABLE factura ENABLE ROW LEVEL SECURITY;
+ALTER TABLE detalle_factura ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pago ENABLE ROW LEVEL SECURITY;
+ALTER TABLE historial_estado_habitacion ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auditoria ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sitio_publico ENABLE ROW LEVEL SECURITY;
+ALTER TABLE migracion_sistema ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sitio_imagen ENABLE ROW LEVEL SECURITY;
+ALTER TABLE solicitud_reserva ENABLE ROW LEVEL SECURITY;
+ALTER TABLE alquiler_mensual ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cobro_alquiler ENABLE ROW LEVEL SECURITY;
+
+-- ======================================================================
+-- 03. Parámetros iniciales, contacto e inventario
+-- ======================================================================
+
 INSERT INTO configuracion (clave, valor, descripcion) VALUES
- ('iva_porcentaje',        15.00, 'Porcentaje de IVA vigente en Ecuador'),
+ ('iva_porcentaje',         0.00, 'IVA predeterminado de facturación interna'),
  ('descuento_frecuente',    5.00, 'Descuento (%) para huéspedes frecuentes'),
  ('descuento_vip',         10.00, 'Descuento (%) para huéspedes VIP'),
  ('umbral_frecuente',       3.00, 'Reservas finalizadas para ser huésped frecuente'),
  ('umbral_vip',             5.00, 'Reservas finalizadas para ser huésped VIP'),
- ('max_noches',            30.00, 'Estadía máxima permitida por reserva');
+ ('max_noches',            30.00, 'Estadía máxima permitida por reserva'),
+ ('recargo_persona',       5.00, 'Recargo por huésped adicional y noche'),
+ ('horas_reserva_pendiente', 24, 'Vigencia de reservas pendientes en horas'),
+ ('inventario_real_instalado', 1, 'Inventario inicial cargado'),
+ ('whatsapp_inicial_configurado', 1, 'Contacto inicial configurado');
+
+INSERT INTO sitio_publico (id_sitio, contenido, actualizado_por)
+VALUES (1, jsonb_build_object('whatsapp', '593991496659'), 'configuracion');
 
 INSERT INTO habitacion (numero, tipo, capacidad, tarifa_noche, estado) VALUES
- ('101','simple',  1,  25.00,'disponible'),
- ('102','doble',   2,  40.00,'disponible'),
- ('103','doble',   2,  40.00,'disponible'),
- ('201','triple',  3,  55.00,'disponible'),
- ('202','suite',   4,  90.00,'disponible'),
- ('203','simple',  1,  25.00,'mantenimiento'),
- ('301','familiar',6, 110.00,'disponible'),
- ('302','doble',   2,  40.00,'ocupada'),
- ('303','suite',   4,  95.00,'ocupada');
+    ('1',   'suite',  2, 20, 'ocupada'),
+    ('2',   'simple', 2, 20, 'disponible'),
+    ('3',   'simple', 2, 20, 'ocupada'),
+    ('4',   'simple', 2, 20, 'ocupada'),
+    ('5',   'simple', 2, 20, 'mantenimiento'),
+    ('6',   'suite',  2, 20, 'ocupada'),
+    ('7',   'suite',  2, 20, 'ocupada'),
+    ('8',   'simple', 2, 20, 'disponible'),
+    ('9',   'simple', 2, 20, 'disponible'),
+    ('10',  'simple', 2, 20, 'ocupada'),
+    ('11',  'simple', 2, 20, 'disponible'),
+    ('12',  'simple', 2, 20, 'disponible'),
+    ('13',  'simple', 2, 20, 'ocupada'),
+    ('14',  'simple', 2, 20, 'disponible'),
+    ('15',  'simple', 2, 20, 'disponible'),
+    ('16',  'doble',  4, 20, 'disponible'),
+    ('17',  'suite',  2, 20, 'disponible'),
+    ('101', 'simple', 2, 20, 'ocupada'),
+    ('102', 'simple', 2, 20, 'disponible'),
+    ('103', 'simple', 2, 20, 'ocupada'),
+    ('104', 'suite',  2, 20, 'disponible');
 
-INSERT INTO huesped (cedula, nombres, apellidos, correo, telefono) VALUES
- ('1712345675','María Fernanda','Loor Intriago','maria.loor@example.com','0991112233'),
- ('0923456784','Carlos Andrés','Zambrano Vera','carlos.zambrano@example.com','0984445566'),
- ('1304567892','Lucía','Pazmiño Mero',NULL,'0967778899'),
- ('1203456783','José Luis','Cedeño Bravo','jose.cedeno@example.com','0991230001'),
- ('0912345675','Ana Gabriela','Moreira Vélez','ana.moreira@example.com','0991230002'),
- ('1309876546','Pedro Antonio','Macías Zambrano',NULL,'0991230003'),
- ('1706543210','Daniela','Suárez Ortiz','daniela.suarez@example.com','0991230004'),
- ('0801234568','Jorge Enrique','Quiñónez Cortez','jorge.quinonez@example.com','0991230005'),
- ('1104567894','Valeria','Jaramillo Torres','valeria.jaramillo@example.com','0991230006'),
- ('2303456129','Andrés','Chávez Aguilar',NULL,'0991230007');
+-- ======================================================================
+-- 04. Funciones de consulta, cálculo y validación
+-- ======================================================================
 
-INSERT INTO reserva (codigo, id_huesped, id_habitacion, fecha_entrada, fecha_salida, estado, num_huespedes) VALUES
- ('RES-0001', 1, 2, CURRENT_DATE + 2,  CURRENT_DATE + 5,   'confirmada', 1),
- ('RES-0002', 2, 4, CURRENT_DATE + 1,  CURRENT_DATE + 3,   'pendiente',  1),
- ('RES-0003', 1, 1, CURRENT_DATE-120,  CURRENT_DATE-117,   'finalizada', 1),
- ('RES-0004', 2, 5, CURRENT_DATE-110,  CURRENT_DATE-106,   'finalizada', 2),
- ('RES-0005', 3, 2, CURRENT_DATE-95,   CURRENT_DATE-92,    'finalizada', 2),
- ('RES-0006', 1, 7, CURRENT_DATE-80,   CURRENT_DATE-75,    'finalizada', 5),
- ('RES-0007', 4, 4, CURRENT_DATE-70,   CURRENT_DATE-68,    'finalizada', 3),
- ('RES-0008', 5, 9, CURRENT_DATE-60,   CURRENT_DATE-57,    'finalizada', 2),
- ('RES-0009', 1, 2, CURRENT_DATE-50,   CURRENT_DATE-48,    'finalizada', 2),
- ('RES-0010', 6, 3, CURRENT_DATE-45,   CURRENT_DATE-41,    'cancelada',  2),
- ('RES-0011', 2, 1, CURRENT_DATE-40,   CURRENT_DATE-37,    'finalizada', 1),
- ('RES-0012', 7, 8, CURRENT_DATE-35,   CURRENT_DATE-31,    'finalizada', 2),
- ('RES-0013', 1, 5, CURRENT_DATE-25,   CURRENT_DATE-22,    'finalizada', 3),
- ('RES-0014', 8, 4, CURRENT_DATE-20,   CURRENT_DATE-17,    'finalizada', 2),
- ('RES-0015', 3, 9, CURRENT_DATE-15,   CURRENT_DATE-12,    'finalizada', 2),
- ('RES-0016', 9, 7, CURRENT_DATE-10,   CURRENT_DATE-6,    'confirmada', 4),
- ('RES-0017',10, 2, CURRENT_DATE-5,    CURRENT_DATE-3,    'pendiente',  1),
- ('RES-0018', 4, 1, CURRENT_DATE-1,    CURRENT_DATE+2,    'confirmada', 1),
- ('RES-0019', 5, 9, CURRENT_DATE-2,    CURRENT_DATE+1,    'confirmada', 2),
- ('RES-0020', 6, 3, CURRENT_DATE+3,    CURRENT_DATE+6,    'confirmada', 2),
- ('RES-0021', 7, 3, CURRENT_DATE+10,   CURRENT_DATE+12,   'pendiente',  1),
- ('RES-0022', 8, 7, CURRENT_DATE+7,    CURRENT_DATE+10,   'confirmada', 4);
-
-UPDATE reserva r
-   SET total_estimado = (r.fecha_salida - r.fecha_entrada) * h.tarifa_noche
-  FROM habitacion h
- WHERE h.id_habitacion = r.id_habitacion;
-
-INSERT INTO servicio (nombre, precio) VALUES
- ('Desayuno',             6.50),
- ('Lavandería',           8.00),
- ('Minibar',              4.00),
- ('Parqueadero',          5.00),
- ('Traslado aeropuerto', 20.00),
- ('Cena a la habitación',12.00);
-
-INSERT INTO consumo (id_reserva, id_servicio, cantidad, precio_unitario, subtotal, fecha)
-SELECT r.id_reserva, s.id_servicio, c.cantidad, s.precio, s.precio * c.cantidad,
-       r.fecha_entrada + TIME '20:00'
-FROM (VALUES
-  ('RES-0003','Desayuno',3), ('RES-0003','Parqueadero',3),
-  ('RES-0004','Desayuno',8), ('RES-0004','Cena a la habitación',2),
-  ('RES-0006','Desayuno',15),('RES-0006','Traslado aeropuerto',2),('RES-0006','Lavandería',2),
-  ('RES-0008','Minibar',4),
-  ('RES-0011','Desayuno',3), ('RES-0011','Lavandería',1),
-  ('RES-0013','Desayuno',9), ('RES-0013','Minibar',3),
-  ('RES-0014','Parqueadero',3),
-  ('RES-0015','Desayuno',6), ('RES-0015','Traslado aeropuerto',1),
-  ('RES-0018','Desayuno',1), ('RES-0018','Lavandería',1),
-  ('RES-0019','Minibar',2),  ('RES-0019','Cena a la habitación',1)
-) AS c(codigo, servicio, cantidad)
-JOIN reserva  r ON r.codigo = c.codigo
-JOIN servicio s ON s.nombre = c.servicio;
-
-INSERT INTO factura (numero, id_reserva, id_huesped, fecha_emision, subtotal, descuento, iva, total, estado)
-SELECT '001-001-' || lpad(row_number() OVER (ORDER BY r.id_reserva)::text, 9, '0'),
-       r.id_reserva, r.id_huesped, r.fecha_salida + TIME '12:00',
-       x.subtotal, 0, round(x.subtotal * 0.15, 2), round(x.subtotal * 1.15, 2), 'emitida'
-FROM reserva r
-CROSS JOIN LATERAL (
-    SELECT r.total_estimado
-         + COALESCE((SELECT sum(c.subtotal) FROM consumo c WHERE c.id_reserva = r.id_reserva), 0) AS subtotal
-) x
-WHERE r.estado = 'finalizada' AND r.codigo NOT IN ('RES-0014','RES-0015');
-
-INSERT INTO detalle_factura (id_factura, descripcion, cantidad, precio_unitario, subtotal)
-SELECT f.id_factura, 'Hospedaje habitación ' || h.numero,
-       r.fecha_salida - r.fecha_entrada, h.tarifa_noche, r.total_estimado
-FROM factura f JOIN reserva r ON r.id_reserva = f.id_reserva
-               JOIN habitacion h ON h.id_habitacion = r.id_habitacion;
-
-INSERT INTO detalle_factura (id_factura, descripcion, cantidad, precio_unitario, subtotal)
-SELECT f.id_factura, s.nombre, c.cantidad, c.precio_unitario, c.subtotal
-FROM factura f JOIN consumo c ON c.id_reserva = f.id_reserva
-               JOIN servicio s ON s.id_servicio = c.id_servicio;
-
-INSERT INTO pago (id_factura, monto, metodo, fecha_pago)
-SELECT f.id_factura,
-       CASE r.codigo WHEN 'RES-0009' THEN round(f.total / 2, 2)
-                     WHEN 'RES-0012' THEN 100.00
-                     ELSE f.total END,
-       CASE WHEN f.id_factura % 3 = 0 THEN 'transferencia'
-            WHEN f.id_factura % 3 = 1 THEN 'tarjeta' ELSE 'efectivo' END,
-       f.fecha_emision
-FROM factura f JOIN reserva r ON r.id_reserva = f.id_reserva
-WHERE r.codigo <> 'RES-0013';
-
-UPDATE factura f SET estado = 'pagada'
- WHERE (SELECT COALESCE(sum(p.monto),0) FROM pago p WHERE p.id_factura = f.id_factura) >= f.total;
-
-INSERT INTO empleado (cedula, nombres, apellidos, cargo, telefono, fecha_ingreso) VALUES
- ('1219876503','Rosa Elena','Torrico Vera','administrador','0981110001', CURRENT_DATE-900),
- ('1302223332','Kevin','Alcívar Mendoza','recepcionista','0981110002', CURRENT_DATE-400),
- ('0924681356','Mónica','Palma Ruiz','recepcionista','0981110003', CURRENT_DATE-200),
- ('1713579249','Luis Alberto','Mero Cevallos','limpieza','0981110004', CURRENT_DATE-500),
- ('1201112222','Carmen','Vera Loor','limpieza','0981110005', CURRENT_DATE-150),
- ('0915554448','Héctor','Salazar Pin','mantenimiento','0981110006', CURRENT_DATE-300);
-
-INSERT INTO usuario (id_empleado, nombre_usuario, clave_hash, rol, ultimo_acceso) VALUES
- (1, 'rtorrico', encode(sha256('Admin2026*'::bytea), 'hex'), 'administrador', now() - INTERVAL '1 day'),
- (2, 'kalcivar', encode(sha256('Recep2026*'::bytea), 'hex'), 'recepcionista', now() - INTERVAL '2 hours'),
- (3, 'mpalma',   encode(sha256('Recep2026#'::bytea), 'hex'), 'recepcionista', NULL);
-
-INSERT INTO tarea_personal (id_empleado, id_habitacion, tipo, descripcion, fecha_programada, estado, fecha_completada) VALUES
- (4, 2,  'limpieza',      'Limpieza tras salida de RES-0009',  CURRENT_DATE-48, 'completada', (CURRENT_DATE-48) + TIME '15:00'),
- (5, 8,  'limpieza',      'Limpieza tras salida de RES-0012',  CURRENT_DATE-31, 'completada', (CURRENT_DATE-31) + TIME '14:30'),
- (6, 6,  'mantenimiento', 'Reparar aire acondicionado',        CURRENT_DATE-3,  'en_proceso', NULL),
- (4, 9,  'limpieza',      'Limpieza diaria suite 303',         CURRENT_DATE,    'pendiente',  NULL),
- (NULL, 1, 'limpieza',    'Limpieza diaria habitación 101',    CURRENT_DATE,    'pendiente',  NULL),
- (NULL, 4, 'limpieza',    'Preparar habitación para RES-0002', CURRENT_DATE,    'pendiente',  NULL),
- (NULL, 2, 'limpieza',    'Preparar habitación para RES-0001', CURRENT_DATE+1,  'pendiente',  NULL),
- (2, NULL, 'recepcion',   'Confirmar llegada de RES-0002',     CURRENT_DATE,    'pendiente',  NULL);
-
-UPDATE habitacion SET ultima_limpieza = (CURRENT_DATE-48) + TIME '15:00' WHERE numero = '102';
-UPDATE habitacion SET ultima_limpieza = (CURRENT_DATE-31) + TIME '14:30' WHERE numero = '302';
-
--- =====================================================================
--- FUNCIONES DEFINIDAS POR EL USUARIO (F01 - F10)
--- =====================================================================
-
--- =====================================================================
--- HOTEL EDIFICIO TORRICO - 01_funciones.sql
--- 10 Funciones Definidas por el Usuario (F01 - F10)
--- Base de datos: PostgreSQL (Supabase)
--- =====================================================================
-
--- ---------------------------------------------------------------------
--- F01: fn_validar_cedula(p_cedula VARCHAR) -> BOOLEAN
--- Valida una cédula ecuatoriana de 10 dígitos mediante módulo 10.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_validar_cedula(p_cedula VARCHAR)
+CREATE FUNCTION fn_validar_cedula(p_cedula VARCHAR)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 IMMUTABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_prov   INT;
@@ -427,141 +387,78 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F02: fn_total_reserva(p_id_reserva INT) -> NUMERIC
--- Calcula el costo de hospedaje (noches * tarifa_noche) de una reserva.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_total_reserva(p_id_reserva INT)
-RETURNS NUMERIC(10,2)
-LANGUAGE plpgsql
-STABLE
+CREATE FUNCTION fn_total_reserva(p_id_reserva INT)
+RETURNS NUMERIC(10,2) LANGUAGE plpgsql STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
-    v_total NUMERIC(10,2);
+    total NUMERIC(10,2);
 BEGIN
-    SELECT (r.fecha_salida - r.fecha_entrada) * h.tarifa_noche
-      INTO v_total
-      FROM reserva r
-      JOIN habitacion h ON h.id_habitacion = r.id_habitacion
-     WHERE r.id_reserva = p_id_reserva;
-
+    SELECT COALESCE(r.total_estimado, (r.fecha_salida - r.fecha_entrada)
+            * fn_tarifa_por_ocupacion(h.tipo, h.tarifa_noche, r.num_huespedes))
+    INTO total FROM reserva r JOIN habitacion h USING (id_habitacion)
+    WHERE r.id_reserva = p_id_reserva;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'No existe la reserva con ID %.', p_id_reserva;
     END IF;
-
-    RETURN ROUND(v_total, 2);
+    RETURN total;
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F03: fn_habitacion_disponible(p_id_habitacion INT, p_entrada DATE, p_salida DATE) -> BOOLEAN
--- Indica si una habitación está libre y operativa en un rango de fechas.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_habitacion_disponible(
-    p_id_habitacion INT,
-    p_entrada       DATE,
-    p_salida        DATE
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-STABLE
+CREATE FUNCTION fn_habitacion_disponible(p_id_habitacion INT, p_entrada DATE, p_salida DATE)
+RETURNS BOOLEAN LANGUAGE SQL STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
-DECLARE
-    v_estado VARCHAR(20);
-    v_cruce  BOOLEAN;
-BEGIN
-    IF p_salida <= p_entrada THEN
-        RETURN FALSE;
-    END IF;
-
-    SELECT estado INTO v_estado
-      FROM habitacion
-     WHERE id_habitacion = p_id_habitacion;
-
-    IF NOT FOUND OR v_estado = 'mantenimiento' THEN
-        RETURN FALSE;
-    END IF;
-
-    SELECT EXISTS (
-        SELECT 1
-          FROM reserva r
-         WHERE r.id_habitacion = p_id_habitacion
-           AND r.estado IN ('pendiente', 'confirmada')
-           AND daterange(r.fecha_entrada, r.fecha_salida, '[)')
-               && daterange(p_entrada, p_salida, '[)')
-    ) INTO v_cruce;
-
-    RETURN NOT v_cruce;
-END;
+ SELECT p_salida > p_entrada AND EXISTS (
+   SELECT 1 FROM habitacion h WHERE h.id_habitacion = p_id_habitacion AND h.estado = 'disponible'
+ ) AND NOT EXISTS (SELECT 1 FROM reserva r WHERE r.id_habitacion = p_id_habitacion
+     AND (r.estado='confirmada' OR (r.estado='pendiente' AND (r.vence_pendiente IS NULL OR r.vence_pendiente > now() OR CURRENT_DATE < r.fecha_salida
+       OR EXISTS (SELECT 1 FROM factura f WHERE f.id_reserva=r.id_reserva AND f.estado<>'anulada'))))
+     AND r.fecha_entrada < p_salida AND (r.fecha_salida > p_entrada
+       OR (r.estado='confirmada' AND r.entrada_real IS NOT NULL AND r.fecha_salida <= CURRENT_DATE)))
+ AND NOT EXISTS (SELECT 1 FROM alquiler_mensual a WHERE a.id_habitacion = p_id_habitacion AND a.activo
+     AND a.entrada < p_salida AND a.salida > p_entrada)
+ AND NOT EXISTS (SELECT 1 FROM tarea_personal t WHERE t.id_habitacion = p_id_habitacion
+     AND t.tipo = 'limpieza' AND t.estado <> 'completada' AND p_entrada <= CURRENT_DATE);
 $$;
 
--- ---------------------------------------------------------------------
--- F04: fn_habitaciones_disponibles(p_entrada DATE, p_salida DATE, p_capacidad INT) -> TABLE
--- Lista habitaciones disponibles con capacidad suficiente y costo total.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_habitaciones_disponibles(
-    p_entrada   DATE,
-    p_salida    DATE,
-    p_capacidad INT DEFAULT 1
-)
-RETURNS TABLE (
-    id_habitacion INT,
-    numero        VARCHAR(10),
-    tipo          VARCHAR(20),
-    capacidad     INT,
-    tarifa_noche  NUMERIC(8,2),
-    noches        INT,
-    costo_estadia NUMERIC(10,2)
-)
-LANGUAGE plpgsql
-STABLE
+CREATE FUNCTION fn_habitaciones_disponibles(p_entrada DATE, p_salida DATE, p_capacidad INT DEFAULT 1)
+RETURNS TABLE (id_habitacion INT, numero VARCHAR(10), tipo VARCHAR(20), capacidad INT,
+               tarifa_noche NUMERIC(8,2), noches INT, costo_estadia NUMERIC(10,2))
+LANGUAGE plpgsql STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
-DECLARE
-    v_noches INT;
 BEGIN
     IF p_salida <= p_entrada THEN
-        RAISE EXCEPTION 'La fecha de salida (%) debe ser posterior a la entrada (%).', p_salida, p_entrada;
+        RAISE EXCEPTION 'La fecha de salida debe ser posterior a la de entrada.';
     END IF;
-
-    v_noches := p_salida - p_entrada;
-
     RETURN QUERY
-    SELECT h.id_habitacion,
-           h.numero,
-           h.tipo,
-           h.capacidad,
-           h.tarifa_noche,
-           v_noches,
-           ROUND(v_noches * h.tarifa_noche, 2) AS costo_estadia
-      FROM habitacion h
-     WHERE h.capacidad >= p_capacidad
-       AND fn_habitacion_disponible(h.id_habitacion, p_entrada, p_salida)
-     ORDER BY h.tarifa_noche ASC, h.numero ASC;
+    SELECT h.id_habitacion, h.numero::VARCHAR(10), h.tipo::VARCHAR(20), h.capacidad, precio.tarifa,
+           p_salida - p_entrada, (p_salida - p_entrada) * precio.tarifa
+    FROM habitacion h
+    CROSS JOIN LATERAL (SELECT fn_tarifa_por_ocupacion(h.tipo, h.tarifa_noche, p_capacidad) AS tarifa) precio
+    WHERE p_capacidad BETWEEN fn_minimo_huespedes(h.tipo) AND h.capacidad
+      AND fn_habitacion_disponible(h.id_habitacion, p_entrada, p_salida)
+    ORDER BY precio.tarifa, h.numero;
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F05: fn_total_consumos(p_id_reserva INT) -> NUMERIC
--- Suma los subtotales de servicios adicionales consumidos en una reserva.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_total_consumos(p_id_reserva INT)
+CREATE FUNCTION fn_total_consumos(p_id_reserva INT)
 RETURNS NUMERIC(10,2)
 LANGUAGE sql
 STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
     SELECT COALESCE(SUM(subtotal), 0.00)::NUMERIC(10,2)
       FROM consumo
      WHERE id_reserva = p_id_reserva;
 $$;
 
--- ---------------------------------------------------------------------
--- F06: fn_porcentaje_descuento(p_id_huesped INT) -> NUMERIC
--- Devuelve el porcentaje de descuento según la categoría del huésped.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_porcentaje_descuento(p_id_huesped INT)
+CREATE FUNCTION fn_porcentaje_descuento(p_id_huesped INT)
 RETURNS NUMERIC(5,2)
 LANGUAGE plpgsql
 STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_categoria VARCHAR(15);
@@ -589,14 +486,11 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F07: fn_calcular_iva(p_monto NUMERIC) -> NUMERIC
--- Calcula el IVA usando el porcentaje configurado en la tabla configuracion.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_calcular_iva(p_monto NUMERIC)
+CREATE FUNCTION fn_calcular_iva(p_monto NUMERIC)
 RETURNS NUMERIC(10,2)
 LANGUAGE plpgsql
 STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_iva_pct NUMERIC(5,2);
@@ -613,14 +507,11 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F08: fn_tasa_ocupacion(p_inicio DATE, p_fin DATE) -> NUMERIC
--- Calcula el porcentaje de ocupación del hotel en un periodo dado.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_tasa_ocupacion(p_inicio DATE, p_fin DATE)
+CREATE FUNCTION fn_tasa_ocupacion(p_inicio DATE, p_fin DATE)
 RETURNS NUMERIC(5,2)
 LANGUAGE plpgsql
 STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_dias           INT;
@@ -656,38 +547,25 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F09: fn_generar_codigo_reserva() -> VARCHAR
--- Genera el siguiente código correlativo con formato RES-0000.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_generar_codigo_reserva()
-RETURNS VARCHAR(12)
-LANGUAGE plpgsql
-STABLE
+CREATE FUNCTION fn_generar_codigo_reserva()
+RETURNS VARCHAR(12) LANGUAGE plpgsql VOLATILE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
-    v_max_num INT;
+    siguiente TEXT;
 BEGIN
-    SELECT COALESCE(
-        MAX(substring(codigo FROM 'RES-([0-9]+)')::INT),
-        0
-    )
-      INTO v_max_num
-      FROM reserva
-     WHERE codigo ~ '^RES-[0-9]+$';
-
-    RETURN 'RES-' || lpad((v_max_num + 1)::TEXT, 4, '0');
+    PERFORM pg_advisory_xact_lock(778210, 3);
+    SELECT (COALESCE(MAX(substring(codigo FROM 'RES-([0-9]+)')::INT), 0) + 1)::TEXT
+      INTO siguiente FROM reserva WHERE codigo ~ '^RES-[0-9]+$';
+    RETURN 'RES-' || lpad(siguiente, GREATEST(4, length(siguiente)), '0');
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- F10: fn_saldo_factura(p_id_factura INT) -> NUMERIC
--- Retorna el saldo pendiente de una factura (total menos pagos).
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_saldo_factura(p_id_factura INT)
+CREATE FUNCTION fn_saldo_factura(p_id_factura INT)
 RETURNS NUMERIC(10,2)
 LANGUAGE plpgsql
 STABLE
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_total   NUMERIC(10,2);
@@ -714,24 +592,41 @@ BEGIN
 END;
 $$;
 
--- =====================================================================
--- DISPARADORES / TRIGGERS (T01 - T10)
--- =====================================================================
+CREATE FUNCTION fn_minimo_huespedes(p_tipo TEXT)
+RETURNS INT LANGUAGE SQL IMMUTABLE STRICT
+SET search_path = torrico, extensions, pg_temp
+AS $$
+    SELECT CASE WHEN p_tipo = 'doble' THEN 2 ELSE 1 END;
+$$;
 
--- =====================================================================
--- HOTEL EDIFICIO TORRICO - 02_disparadores.sql
--- 10 Disparadores (Triggers) y sus funciones asociadas (T01 - T10)
--- Base de datos: PostgreSQL (Supabase)
--- Prerrequisito: Haber ejecutado 01_funciones.sql
--- =====================================================================
+CREATE FUNCTION fn_tarifa_por_ocupacion(p_tipo TEXT, p_base NUMERIC, p_personas INT)
+RETURNS NUMERIC LANGUAGE SQL STABLE STRICT
+SET search_path = torrico, extensions, pg_temp
+AS $$
+    SELECT p_base + COALESCE((SELECT valor FROM configuracion WHERE clave = 'recargo_persona'), 5)
+        * GREATEST(0, p_personas - CASE WHEN p_tipo = 'doble' THEN 2 ELSE 1 END);
+$$;
 
--- ---------------------------------------------------------------------
--- T01: trg_huesped_validar_cedula (BEFORE INSERT OR UPDATE ON huesped)
--- Valida la cédula ecuatoriana usando F01 y normaliza el correo.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_huesped_validar_cedula()
+CREATE FUNCTION fn_expirar_reservas() RETURNS INT LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+DECLARE cantidad int;
+BEGIN
+    UPDATE reserva r SET estado='cancelada'
+    WHERE r.estado='pendiente' AND r.vence_pendiente <= now() AND CURRENT_DATE >= r.fecha_salida
+      AND NOT EXISTS (SELECT 1 FROM factura f WHERE f.id_reserva=r.id_reserva AND f.estado <> 'anulada');
+    GET DIAGNOSTICS cantidad = ROW_COUNT;
+    RETURN cantidad;
+END $$;
+
+-- ======================================================================
+-- 05. Funciones de los disparadores
+-- ======================================================================
+
+CREATE FUNCTION fn_trg_huesped_validar_cedula()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 BEGIN
     IF NOT fn_validar_cedula(NEW.cedula) THEN
@@ -748,19 +643,10 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_huesped_validar_cedula ON huesped;
-CREATE TRIGGER trg_huesped_validar_cedula
-    BEFORE INSERT OR UPDATE ON huesped
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_huesped_validar_cedula();
-
--- ---------------------------------------------------------------------
--- T02: trg_reserva_validar_reglas (BEFORE INSERT ON reserva)
--- Valida fecha no pasada, máximo de noches, habitación operativa y capacidad.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_reserva_validar_reglas()
+CREATE FUNCTION fn_trg_reserva_validar_reglas()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_capacidad  INT;
@@ -801,75 +687,62 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_reserva_validar_reglas ON reserva;
-CREATE TRIGGER trg_reserva_validar_reglas
-    BEFORE INSERT ON reserva
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_reserva_validar_reglas();
-
--- ---------------------------------------------------------------------
--- T03: trg_reserva_completar_datos (BEFORE INSERT OR UPDATE OF fecha_entrada, fecha_salida ON reserva)
--- Genera código automático si viene vacío (F09) y recalcula total_estimado.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_reserva_completar_datos()
-RETURNS TRIGGER
-LANGUAGE plpgsql
+CREATE FUNCTION fn_trg_reserva_completar_datos()
+RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
-    v_tarifa NUMERIC(8,2);
+    hab habitacion%ROWTYPE;
+    minimo INT;
+    mismos_datos BOOLEAN := FALSE;
 BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        mismos_datos := (NEW.id_habitacion, NEW.fecha_entrada, NEW.fecha_salida, NEW.num_huespedes)
+            IS NOT DISTINCT FROM (OLD.id_habitacion, OLD.fecha_entrada, OLD.fecha_salida, OLD.num_huespedes);
+        IF mismos_datos AND (NEW.estado = OLD.estado OR NEW.estado NOT IN ('pendiente', 'confirmada')) THEN
+            RETURN NEW;
+        END IF;
+    END IF;
     IF TG_OP = 'INSERT' AND (NEW.codigo IS NULL OR btrim(NEW.codigo) = '') THEN
         NEW.codigo := fn_generar_codigo_reserva();
     END IF;
 
-    SELECT tarifa_noche INTO v_tarifa
-      FROM habitacion
-     WHERE id_habitacion = NEW.id_habitacion;
+    SELECT * INTO STRICT hab FROM habitacion WHERE id_habitacion = NEW.id_habitacion FOR SHARE;
+    minimo := fn_minimo_huespedes(hab.tipo);
+    IF NEW.num_huespedes NOT BETWEEN minimo AND hab.capacidad THEN
+        RAISE EXCEPTION 'Esta habitación admite entre % y % huéspedes.', minimo, hab.capacidad;
+    END IF;
+    IF NEW.estado IN ('pendiente', 'confirmada') AND hab.estado <> 'disponible' THEN
+        RAISE EXCEPTION 'La habitación % está en estado % y no admite reservas.', hab.numero, hab.estado;
+    END IF;
 
-    NEW.total_estimado := ROUND((NEW.fecha_salida - NEW.fecha_entrada) * v_tarifa, 2);
-    RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_reserva_completar_datos ON reserva;
-CREATE TRIGGER trg_reserva_completar_datos
-    BEFORE INSERT OR UPDATE OF fecha_entrada, fecha_salida, id_habitacion ON reserva
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_reserva_completar_datos();
-
--- ---------------------------------------------------------------------
--- T04: trg_habitacion_historial_estado (AFTER UPDATE OF estado ON habitacion)
--- Registra cada cambio de estado en historial_estado_habitacion.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_habitacion_historial_estado()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    IF OLD.estado IS DISTINCT FROM NEW.estado THEN
-        INSERT INTO historial_estado_habitacion (
-            id_habitacion, estado_anterior, estado_nuevo, usuario
-        ) VALUES (
-            NEW.id_habitacion, OLD.estado, NEW.estado, current_user
-        );
+    IF NOT mismos_datos THEN
+        NEW.total_estimado := (NEW.fecha_salida - NEW.fecha_entrada)
+            * fn_tarifa_por_ocupacion(hab.tipo, hab.tarifa_noche, NEW.num_huespedes);
     END IF;
     RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_habitacion_historial_estado ON habitacion;
-CREATE TRIGGER trg_habitacion_historial_estado
-    AFTER UPDATE OF estado ON habitacion
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_habitacion_historial_estado();
+CREATE FUNCTION fn_trg_habitacion_historial_estado()
+RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+BEGIN
+    IF OLD.estado IS DISTINCT FROM NEW.estado THEN
+        INSERT INTO historial_estado_habitacion
+            (id_habitacion, numero_habitacion, estado_anterior, estado_nuevo, usuario)
+        VALUES (NEW.id_habitacion, NEW.numero, OLD.estado, NEW.estado,
+                COALESCE(NULLIF(current_setting('torrico.usuario', TRUE), ''), current_user));
+    END IF;
+    RETURN NEW;
+END;
+$$;
 
--- ---------------------------------------------------------------------
--- T05: trg_reserva_finalizada_limpieza (AFTER UPDATE OF estado ON reserva)
--- Crea automáticamente una tarea de limpieza al finalizar una reserva.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_reserva_finalizada_limpieza()
+CREATE FUNCTION fn_trg_reserva_finalizada_limpieza()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 BEGIN
     IF NEW.estado = 'finalizada' AND OLD.estado <> 'finalizada' THEN
@@ -888,19 +761,10 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_reserva_finalizada_limpieza ON reserva;
-CREATE TRIGGER trg_reserva_finalizada_limpieza
-    AFTER UPDATE OF estado ON reserva
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_reserva_finalizada_limpieza();
-
--- ---------------------------------------------------------------------
--- T06: trg_reserva_proteger_cerradas (BEFORE UPDATE OR DELETE ON reserva)
--- Impide modificar reservas cerradas o eliminar reservas facturadas.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_reserva_proteger_cerradas()
+CREATE FUNCTION fn_trg_reserva_proteger_cerradas()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 BEGIN
     IF OLD.estado IN ('cancelada', 'finalizada') THEN
@@ -924,51 +788,29 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_reserva_proteger_cerradas ON reserva;
-CREATE TRIGGER trg_reserva_proteger_cerradas
-    BEFORE UPDATE OR DELETE ON reserva
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_reserva_proteger_cerradas();
-
--- ---------------------------------------------------------------------
--- T07: trg_auditoria_huesped (AFTER INSERT OR UPDATE OR DELETE ON huesped)
--- Registra en la tabla auditoria las operaciones sobre huesped en JSONB.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_auditoria_huesped()
-RETURNS TRIGGER
-LANGUAGE plpgsql
+CREATE FUNCTION fn_trg_auditoria_huesped()
+RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
+DECLARE
+    actor VARCHAR(60) := COALESCE(NULLIF(current_setting('torrico.usuario', TRUE), ''), current_user);
 BEGIN
-    IF TG_OP = 'INSERT' THEN
-        INSERT INTO auditoria (tabla, operacion, id_registro, datos_anteriores, datos_nuevos, usuario)
-        VALUES ('huesped', 'INSERT', NEW.id_huesped, NULL, to_jsonb(NEW), current_user);
-        RETURN NEW;
-    ELSIF TG_OP = 'UPDATE' THEN
-        INSERT INTO auditoria (tabla, operacion, id_registro, datos_anteriores, datos_nuevos, usuario)
-        VALUES ('huesped', 'UPDATE', NEW.id_huesped, to_jsonb(OLD), to_jsonb(NEW), current_user);
-        RETURN NEW;
-    ELSIF TG_OP = 'DELETE' THEN
-        INSERT INTO auditoria (tabla, operacion, id_registro, datos_anteriores, datos_nuevos, usuario)
-        VALUES ('huesped', 'DELETE', OLD.id_huesped, to_jsonb(OLD), NULL, current_user);
+    IF TG_OP = 'DELETE' THEN
+        INSERT INTO auditoria (tabla, operacion, id_registro, datos_anteriores, usuario)
+        VALUES ('huesped', TG_OP, OLD.id_huesped, to_jsonb(OLD), actor);
         RETURN OLD;
     END IF;
-    RETURN NULL;
+    INSERT INTO auditoria (tabla, operacion, id_registro, datos_anteriores, datos_nuevos, usuario)
+    VALUES ('huesped', TG_OP, NEW.id_huesped,
+            CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) END, to_jsonb(NEW), actor);
+    RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_auditoria_huesped ON huesped;
-CREATE TRIGGER trg_auditoria_huesped
-    AFTER INSERT OR UPDATE OR DELETE ON huesped
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_auditoria_huesped();
-
--- ---------------------------------------------------------------------
--- T08: trg_consumo_completar (BEFORE INSERT ON consumo)
--- Toma precio vigente del servicio, calcula subtotal y valida reserva confirmada.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_consumo_completar()
+CREATE FUNCTION fn_trg_consumo_completar()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_precio     NUMERIC(8,2);
@@ -997,19 +839,10 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_consumo_completar ON consumo;
-CREATE TRIGGER trg_consumo_completar
-    BEFORE INSERT ON consumo
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_consumo_completar();
-
--- ---------------------------------------------------------------------
--- T09: trg_pago_actualizar_factura (AFTER INSERT ON pago)
--- Impide pagos en facturas anuladas o por encima del saldo; marca pagada.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_pago_actualizar_factura()
+CREATE FUNCTION fn_trg_pago_actualizar_factura()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_total        NUMERIC(10,2);
@@ -1047,19 +880,10 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_pago_actualizar_factura ON pago;
-CREATE TRIGGER trg_pago_actualizar_factura
-    AFTER INSERT ON pago
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_pago_actualizar_factura();
-
--- ---------------------------------------------------------------------
--- T10: trg_tarea_completada (BEFORE UPDATE OF estado ON tarea_personal)
--- Registra fecha_completada y actualiza ultima_limpieza de la habitación.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_trg_tarea_completada()
+CREATE FUNCTION fn_trg_tarea_completada()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 BEGIN
     IF NEW.estado = 'completada' AND OLD.estado <> 'completada' THEN
@@ -1075,28 +899,169 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_tarea_completada ON tarea_personal;
-CREATE TRIGGER trg_tarea_completada
-    BEFORE UPDATE OF estado ON tarea_personal
-    FOR EACH ROW
-    EXECUTE FUNCTION fn_trg_tarea_completada();
+CREATE FUNCTION fn_trg_precio_hospedaje()
+RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+DECLARE noches_reales INT;
+BEGIN
+    SELECT r.noches_facturadas INTO noches_reales
+    FROM factura f JOIN reserva r USING (id_reserva)
+    WHERE f.id_factura=NEW.id_factura;
+    NEW.cantidad := COALESCE(noches_reales, NEW.cantidad);
+    NEW.precio_unitario := ROUND(NEW.subtotal / NEW.cantidad,2);
+    RETURN NEW;
+END $$;
 
--- =====================================================================
--- CURSORES EXPLICITOS (C01 - C10)
--- =====================================================================
+CREATE FUNCTION fn_guardar_alquiler() RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+BEGIN
+    PERFORM 1 FROM habitacion WHERE id_habitacion = NEW.id_habitacion FOR UPDATE;
+    IF NEW.activo AND EXISTS (SELECT 1 FROM reserva r WHERE r.id_habitacion = NEW.id_habitacion
+      AND r.estado IN ('pendiente','confirmada') AND r.fecha_entrada < NEW.salida AND r.fecha_salida > NEW.entrada) THEN
+        RAISE EXCEPTION 'Existe una reserva diaria durante el periodo seleccionado.';
+    END IF;
+    IF NEW.activo AND EXISTS (SELECT 1 FROM habitacion WHERE id_habitacion = NEW.id_habitacion AND estado IN ('mantenimiento','limpieza')) THEN
+        RAISE EXCEPTION 'La habitación está en mantenimiento o limpieza.';
+    END IF;
+    RETURN NEW;
+END $$;
 
--- =====================================================================
--- HOTEL EDIFICIO TORRICO - 03_cursores.sql
--- 10 Procesos con Cursores Explícitos en PL/pgSQL (C01 - C10)
--- Base de datos: PostgreSQL (Supabase)
--- Nota: Devuelven tablas de resultados para evidenciar cada fila en Supabase.
--- =====================================================================
+CREATE FUNCTION fn_guardar_reserva_operativa() RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+DECLARE tarifa_acordada NUMERIC;
+BEGIN
+    PERFORM 1 FROM habitacion WHERE id_habitacion = NEW.id_habitacion FOR UPDATE;
+    IF TG_OP = 'INSERT' AND NEW.estado = 'pendiente' THEN
+        NEW.vence_pendiente := (NEW.fecha_entrada::timestamp AT TIME ZONE 'America/Guayaquil') + make_interval(hours => COALESCE((SELECT valor::int FROM configuracion WHERE clave='horas_reserva_pendiente'),24));
+    END IF;
+    IF TG_OP = 'INSERT' AND NEW.estado IN ('cancelada','finalizada') THEN
+        RAISE EXCEPTION 'Una nueva reserva debe estar pendiente o confirmada.';
+    END IF;
+    IF NEW.estado IN ('pendiente','confirmada') THEN
+        IF NEW.fecha_salida - NEW.fecha_entrada > 30 THEN
+            RAISE EXCEPTION 'Una reserva diaria admite hasta 30 noches.';
+        END IF;
+        IF EXISTS (SELECT 1 FROM alquiler_mensual a WHERE a.id_habitacion = NEW.id_habitacion AND a.activo
+            AND a.entrada < NEW.fecha_salida AND a.salida > NEW.fecha_entrada) THEN
+            RAISE EXCEPTION 'La habitación tiene un alquiler mensual en esas fechas.';
+        END IF;
+        IF NEW.fecha_entrada <= CURRENT_DATE AND EXISTS (SELECT 1 FROM tarea_personal t
+            WHERE t.id_habitacion = NEW.id_habitacion AND t.tipo = 'limpieza' AND t.estado <> 'completada') THEN
+            RAISE EXCEPTION 'La habitación está pendiente de limpieza.';
+        END IF;
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.entrada_real IS DISTINCT FROM OLD.entrada_real THEN
+            IF OLD.estado NOT IN ('pendiente','confirmada') OR OLD.entrada_real IS NOT NULL OR NEW.entrada_real IS NULL OR NEW.estado <> 'confirmada'
+               OR CURRENT_DATE < NEW.fecha_entrada OR CURRENT_DATE >= NEW.fecha_salida THEN
+                RAISE EXCEPTION 'La llegada solo se registra una vez durante el período reservado.';
+            END IF;
+            IF EXISTS (SELECT 1 FROM reserva r WHERE r.id_habitacion=NEW.id_habitacion
+                       AND r.id_reserva<>NEW.id_reserva AND r.estado='confirmada' AND r.entrada_real IS NOT NULL) THEN
+                RAISE EXCEPTION 'La habitación todavía tiene un huésped alojado.';
+            END IF;
+        END IF;
+        IF NEW.estado IS DISTINCT FROM OLD.estado THEN
+            IF NEW.estado = 'cancelada' AND (OLD.entrada_real IS NOT NULL OR EXISTS (
+                SELECT 1 FROM factura WHERE id_reserva = OLD.id_reserva AND estado <> 'anulada')) THEN
+                RAISE EXCEPTION 'No se puede cancelar una reserva iniciada o con factura vigente.';
+            ELSIF NEW.estado = 'confirmada' AND OLD.estado <> 'pendiente' THEN
+                RAISE EXCEPTION 'Solo se pueden confirmar reservas pendientes.';
+            ELSIF NEW.estado = 'finalizada' THEN
+                IF OLD.estado <> 'confirmada' OR OLD.entrada_real IS NULL THEN
+                    RAISE EXCEPTION 'Registra el check-in antes de finalizar la estadía.';
+                END IF;
+                NEW.salida_real := now();
+                NEW.noches_facturadas := GREATEST(1,
+                    (NEW.salida_real AT TIME ZONE 'America/Guayaquil')::date -
+                    (OLD.entrada_real AT TIME ZONE 'America/Guayaquil')::date);
+                SELECT COALESCE(OLD.total_estimado / NULLIF(OLD.fecha_salida - OLD.fecha_entrada,0),
+                    fn_tarifa_por_ocupacion(h.tipo,h.tarifa_noche,OLD.num_huespedes))
+                INTO STRICT tarifa_acordada FROM habitacion h WHERE h.id_habitacion=OLD.id_habitacion;
+                NEW.total_estimado := ROUND(tarifa_acordada * NEW.noches_facturadas,2);
+            ELSIF NEW.estado = 'pendiente' THEN
+                RAISE EXCEPTION 'No se puede revertir una reserva al estado pendiente.';
+            END IF;
+        END IF;
+        IF OLD.entrada_real IS NOT NULL AND (NEW.fecha_entrada, NEW.fecha_salida, NEW.id_habitacion, NEW.num_huespedes)
+            IS DISTINCT FROM (OLD.fecha_entrada, OLD.fecha_salida, OLD.id_habitacion, OLD.num_huespedes) THEN
+            RAISE EXCEPTION 'La estadía ya inició. Los cambios requieren una operación específica.';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
 
--- ---------------------------------------------------------------------
--- C01: cur_actualizar_categoria_huespedes()
--- Recorre huéspedes, cuenta reservas finalizadas y actualiza categoría.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_actualizar_categoria_huespedes()
+CREATE FUNCTION fn_bloquear_limpieza() RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+BEGIN
+    IF OLD.estado <> 'finalizada' AND NEW.estado = 'finalizada' THEN
+        UPDATE habitacion SET estado='limpieza' WHERE id_habitacion=NEW.id_habitacion AND estado <> 'mantenimiento';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION fn_liberar_habitacion_tarea() RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+BEGIN
+    IF NEW.estado='completada' AND OLD.estado<>'completada' AND NEW.id_habitacion IS NOT NULL
+      AND NEW.tipo IN ('limpieza','mantenimiento')
+      AND NOT EXISTS (SELECT 1 FROM tarea_personal WHERE id_habitacion=NEW.id_habitacion
+                      AND tipo=NEW.tipo AND estado<>'completada') THEN
+        UPDATE habitacion SET estado='disponible'
+        WHERE id_habitacion=NEW.id_habitacion AND estado=NEW.tipo;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION fn_proteger_habitacion_operativa() RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+BEGIN
+    IF NEW.estado='disponible' AND OLD.estado IN ('limpieza','mantenimiento')
+       AND EXISTS (SELECT 1 FROM tarea_personal WHERE id_habitacion=NEW.id_habitacion AND tipo=OLD.estado
+                   AND estado<>'completada') THEN
+        RAISE EXCEPTION 'Completa la tarea abierta antes de liberar esta habitación.';
+    END IF;
+    IF (NEW.tipo,NEW.capacidad) IS DISTINCT FROM (OLD.tipo,OLD.capacidad) AND EXISTS (
+        SELECT 1 FROM reserva r WHERE r.id_habitacion=NEW.id_habitacion AND r.estado IN ('pendiente','confirmada')
+        AND r.num_huespedes NOT BETWEEN CASE WHEN NEW.tipo='doble' THEN 2 ELSE 1 END AND NEW.capacidad
+    ) THEN
+        RAISE EXCEPTION 'La capacidad es incompatible con una reserva vigente.';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION fn_auditoria_operativa() RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
+AS $$
+DECLARE anterior jsonb; nuevo jsonb; registro int;
+BEGIN
+    IF TG_OP <> 'INSERT' THEN anterior := to_jsonb(OLD) - 'clave_hash'; END IF;
+    IF TG_OP <> 'DELETE' THEN nuevo := to_jsonb(NEW) - 'clave_hash'; END IF;
+    IF TG_TABLE_NAME='usuario' AND TG_OP='UPDATE' THEN
+        IF to_jsonb(OLD)->>'clave_hash' IS DISTINCT FROM to_jsonb(NEW)->>'clave_hash' THEN
+            nuevo := nuevo || jsonb_build_object('clave_modificada', true);
+        END IF;
+    END IF;
+    registro := COALESCE((nuevo->>TG_ARGV[0])::int, (anterior->>TG_ARGV[0])::int);
+    IF anterior IS DISTINCT FROM nuevo THEN
+        INSERT INTO auditoria(tabla,operacion,id_registro,datos_anteriores,datos_nuevos,usuario)
+        VALUES (TG_TABLE_NAME,TG_OP,registro,anterior,nuevo,COALESCE(NULLIF(current_setting('torrico.usuario',true),''),current_user));
+    END IF;
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+END $$;
+
+-- ======================================================================
+-- 06. Procesos con cursores
+-- ======================================================================
+
+CREATE FUNCTION cur_actualizar_categoria_huespedes()
 RETURNS TABLE (
     id_huesped         INT,
     huesped            TEXT,
@@ -1106,6 +1071,7 @@ RETURNS TABLE (
     actualizado        BOOLEAN
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     cur_huespedes CURSOR FOR
@@ -1154,11 +1120,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C02: cur_cerrar_reservas_vencidas()
--- Finaliza reservas confirmadas cuya salida ya pasó y cancela pendientes vencidas.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_cerrar_reservas_vencidas()
+CREATE FUNCTION cur_cerrar_reservas_vencidas()
 RETURNS TABLE (
     codigo          VARCHAR(12),
     fecha_salida    DATE,
@@ -1167,6 +1129,7 @@ RETURNS TABLE (
     accion          TEXT
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     cur_vencidas CURSOR FOR
@@ -1204,11 +1167,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C03: cur_asignar_tareas_limpieza()
--- Asigna tareas de limpieza sin responsable al empleado con menor carga.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_asignar_tareas_limpieza()
+CREATE FUNCTION cur_asignar_tareas_limpieza()
 RETURNS TABLE (
     id_tarea      INT,
     habitacion    VARCHAR(10),
@@ -1217,6 +1176,7 @@ RETURNS TABLE (
     carga_actual  INT
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     cur_tareas CURSOR FOR
@@ -1268,11 +1228,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C04: cur_estado_cuenta_huesped(p_cedula VARCHAR)
--- Recorre facturas y pagos en orden cronológico calculando saldo acumulado.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_estado_cuenta_huesped(p_cedula VARCHAR)
+CREATE FUNCTION cur_estado_cuenta_huesped(p_cedula VARCHAR)
 RETURNS TABLE (
     fecha_movimiento TIMESTAMP,
     tipo_movimiento  TEXT,
@@ -1282,6 +1238,7 @@ RETURNS TABLE (
     saldo_acumulado  NUMERIC(10,2)
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_huesped INT;
@@ -1332,11 +1289,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C05: cur_detectar_inconsistencias_habitaciones()
--- Compara el estado registrado de cada habitación frente a reservas activas hoy.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_detectar_inconsistencias_habitaciones()
+CREATE FUNCTION cur_detectar_inconsistencias_habitaciones()
 RETURNS TABLE (
     numero_habitacion VARCHAR(10),
     estado_actual     VARCHAR(20),
@@ -1344,6 +1297,7 @@ RETURNS TABLE (
     diagnostico       TEXT
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     cur_habs CURSOR FOR
@@ -1388,11 +1342,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C06: cur_facturar_reservas_pendientes()
--- Factura por lotes las reservas finalizadas sin factura vigente.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_facturar_reservas_pendientes()
+CREATE FUNCTION cur_facturar_reservas_pendientes()
 RETURNS TABLE (
     codigo_reserva VARCHAR(12),
     numero_factura VARCHAR(17),
@@ -1400,6 +1350,7 @@ RETURNS TABLE (
     resultado      TEXT
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     cur_pend CURSOR FOR
@@ -1477,11 +1428,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C07: cur_reubicar_reservas(p_numero_hab VARCHAR)
--- Reubica reservas futuras de una habitación hacia otras libres del mismo tipo.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_reubicar_reservas(p_numero_hab VARCHAR)
+CREATE FUNCTION cur_reubicar_reservas(p_numero_hab VARCHAR)
 RETURNS TABLE (
     codigo_reserva   VARCHAR(12),
     habitacion_orig  VARCHAR(10),
@@ -1489,6 +1436,7 @@ RETURNS TABLE (
     estado_proceso   TEXT
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_orig INT;
@@ -1545,11 +1493,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C08: cur_distribuir_pago(p_cedula VARCHAR, p_monto NUMERIC, p_metodo VARCHAR)
--- Reparte un abono entre las facturas pendientes de un huésped, de la más antigua a la más nueva.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_distribuir_pago(
+CREATE FUNCTION cur_distribuir_pago(
     p_cedula VARCHAR,
     p_monto  NUMERIC,
     p_metodo VARCHAR DEFAULT 'transferencia'
@@ -1562,6 +1506,7 @@ RETURNS TABLE (
     estado_factura VARCHAR(10)
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_huesped INT;
@@ -1612,11 +1557,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C09: cur_ingresos_mensuales(p_anio INT)
--- Calcula ingresos facturados por mes y su variación frente al mes anterior.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_ingresos_mensuales(p_anio INT)
+CREATE FUNCTION cur_ingresos_mensuales(p_anio INT)
 RETURNS TABLE (
     mes              INT,
     nombre_mes       TEXT,
@@ -1625,6 +1566,7 @@ RETURNS TABLE (
     variacion_pct    NUMERIC(6,2)
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     cur_meses CURSOR FOR
@@ -1666,11 +1608,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- C10: cur_cierre_mensual(p_anio INT, p_mes INT)
--- Prorratea noches e ingresos de reservas que cruzan límites del mes indicado.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_cierre_mensual(p_anio INT, p_mes INT)
+CREATE FUNCTION cur_cierre_mensual(p_anio INT, p_mes INT)
 RETURNS TABLE (
     codigo_reserva      VARCHAR(12),
     habitacion          VARCHAR(10),
@@ -1680,6 +1618,7 @@ RETURNS TABLE (
     acumulado_mes       NUMERIC(10,2)
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_inicio_mes DATE := make_date(p_anio, p_mes, 1);
@@ -1718,235 +1657,11 @@ BEGIN
 END;
 $$;
 
--- =====================================================================
--- VISTAS / VIEWS (V01 - V10)
--- =====================================================================
+-- ======================================================================
+-- 07. Procedimientos almacenados
+-- ======================================================================
 
--- =====================================================================
--- HOTEL EDIFICIO TORRICO - 04_vistas.sql
--- 10 Vistas SQL para consultas operativas y reportes (V01 - V10)
--- Base de datos: PostgreSQL (Supabase)
--- =====================================================================
-
--- ---------------------------------------------------------------------
--- V01: vw_reservas_detalle
--- Consolida cada reserva con datos del huésped, habitación, noches y total.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_reservas_detalle AS
-SELECT r.id_reserva,
-       r.codigo,
-       r.estado,
-       r.fecha_entrada,
-       r.fecha_salida,
-       (r.fecha_salida - r.fecha_entrada) AS noches,
-       r.num_huespedes,
-       h.numero AS habitacion,
-       h.tipo AS tipo_habitacion,
-       h.tarifa_noche,
-       hu.cedula,
-       hu.nombres || ' ' || hu.apellidos AS huesped,
-       hu.categoria AS categoria_huesped,
-       r.total_estimado
-  FROM reserva r
-  JOIN huesped hu ON hu.id_huesped = r.id_huesped
-  JOIN habitacion h ON h.id_habitacion = r.id_habitacion;
-
--- ---------------------------------------------------------------------
--- V02: vw_habitaciones_hoy
--- Muestra el estado operativo real de cada habitación al día de hoy.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_habitaciones_hoy AS
-SELECT h.id_habitacion,
-       h.numero,
-       h.tipo,
-       h.capacidad,
-       h.tarifa_noche,
-       h.estado AS estado_habitacion,
-       h.ultima_limpieza,
-       r.codigo AS reserva_activa,
-       hu.nombres || ' ' || hu.apellidos AS huesped_actual,
-       r.fecha_salida AS salida_prevista
-  FROM habitacion h
-  LEFT JOIN reserva r
-    ON r.id_habitacion = h.id_habitacion
-   AND r.estado = 'confirmada'
-   AND CURRENT_DATE >= r.fecha_entrada
-   AND CURRENT_DATE < r.fecha_salida
-  LEFT JOIN huesped hu ON hu.id_huesped = r.id_huesped
- ORDER BY h.numero;
-
--- ---------------------------------------------------------------------
--- V03: vw_ocupacion_mensual
--- Resume cantidad de reservas y noches vendidas por mes y año.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_ocupacion_mensual AS
-SELECT EXTRACT(YEAR FROM r.fecha_entrada)::INT AS anio,
-       EXTRACT(MONTH FROM r.fecha_entrada)::INT AS mes,
-       to_char(date_trunc('month', r.fecha_entrada), 'YYYY-MM') AS periodo,
-       COUNT(*) AS total_reservas,
-       COUNT(*) FILTER (WHERE r.estado = 'cancelada') AS reservas_canceladas,
-       COALESCE(SUM(r.fecha_salida - r.fecha_entrada)
-           FILTER (WHERE r.estado IN ('confirmada', 'finalizada')), 0) AS noches_vendidas,
-       COALESCE(SUM(r.total_estimado)
-           FILTER (WHERE r.estado IN ('confirmada', 'finalizada')), 0.00) AS ingreso_hospedaje
-  FROM reserva r
- GROUP BY 1, 2, 3
- ORDER BY anio DESC, mes DESC;
-
--- ---------------------------------------------------------------------
--- V04: vw_ingresos_mensuales
--- Consolida subtotal, descuento, IVA, total facturado y total cobrado por mes.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_ingresos_mensuales AS
-SELECT to_char(date_trunc('month', f.fecha_emision), 'YYYY-MM') AS periodo,
-       COUNT(f.id_factura) AS facturas_emitidas,
-       COALESCE(SUM(f.subtotal), 0.00) AS subtotal_bruto,
-       COALESCE(SUM(f.descuento), 0.00) AS total_descuentos,
-       COALESCE(SUM(f.iva), 0.00) AS total_iva,
-       COALESCE(SUM(f.total), 0.00) AS total_facturado,
-       COALESCE(SUM(p.pagado), 0.00) AS total_cobrado
-  FROM factura f
-  LEFT JOIN (
-      SELECT id_factura, SUM(monto) AS pagado
-        FROM pago
-       GROUP BY id_factura
-  ) p ON p.id_factura = f.id_factura
- WHERE f.estado <> 'anulada'
- GROUP BY 1
- ORDER BY 1 DESC;
-
--- ---------------------------------------------------------------------
--- V05: vw_huespedes_frecuentes
--- Ranking de huéspedes por estadías finalizadas, noches y gasto facturado.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_huespedes_frecuentes AS
-SELECT hu.id_huesped,
-       hu.cedula,
-       hu.nombres || ' ' || hu.apellidos AS huesped,
-       hu.categoria,
-       COUNT(DISTINCT r.id_reserva) FILTER (WHERE r.estado = 'finalizada') AS estadias_finalizadas,
-       COALESCE(SUM(r.fecha_salida - r.fecha_entrada)
-           FILTER (WHERE r.estado = 'finalizada'), 0) AS noches_acumuladas,
-       COALESCE(SUM(f.total) FILTER (WHERE f.estado <> 'anulada'), 0.00) AS gasto_total
-  FROM huesped hu
-  LEFT JOIN reserva r ON r.id_huesped = hu.id_huesped
-  LEFT JOIN factura f ON f.id_reserva = r.id_reserva
- GROUP BY hu.id_huesped, hu.cedula, hu.nombres, hu.apellidos, hu.categoria
- ORDER BY estadias_finalizadas DESC, gasto_total DESC;
-
--- ---------------------------------------------------------------------
--- V06: vw_facturas_pendientes
--- Lista facturas emitidas con saldo por cobrar y días transcurridos.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_facturas_pendientes AS
-SELECT f.id_factura,
-       f.numero,
-       f.fecha_emision::DATE AS fecha_emision,
-       (CURRENT_DATE - f.fecha_emision::DATE) AS dias_antiguedad,
-       r.codigo AS codigo_reserva,
-       hu.cedula,
-       hu.nombres || ' ' || hu.apellidos AS huesped,
-       f.total,
-       COALESCE(SUM(p.monto), 0.00) AS abonado,
-       ROUND(f.total - COALESCE(SUM(p.monto), 0.00), 2) AS saldo_pendiente
-  FROM factura f
-  JOIN reserva r ON r.id_reserva = f.id_reserva
-  JOIN huesped hu ON hu.id_huesped = f.id_huesped
-  LEFT JOIN pago p ON p.id_factura = f.id_factura
- WHERE f.estado = 'emitida'
- GROUP BY f.id_factura, f.numero, f.fecha_emision, r.codigo, hu.cedula, hu.nombres, hu.apellidos, f.total
-HAVING ROUND(f.total - COALESCE(SUM(p.monto), 0.00), 2) > 0
- ORDER BY f.fecha_emision ASC;
-
--- ---------------------------------------------------------------------
--- V07: vw_tareas_pendientes
--- Muestra las tareas abiertas (pendientes o en proceso) del personal.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_tareas_pendientes AS
-SELECT t.id_tarea,
-       t.tipo,
-       t.estado,
-       t.fecha_programada,
-       COALESCE(h.numero, 'General') AS habitacion,
-       COALESCE(e.nombres || ' ' || e.apellidos, 'Sin asignar') AS responsable,
-       t.descripcion
-  FROM tarea_personal t
-  LEFT JOIN habitacion h ON h.id_habitacion = t.id_habitacion
-  LEFT JOIN empleado e ON e.id_empleado = t.id_empleado
- WHERE t.estado IN ('pendiente', 'en_proceso')
- ORDER BY t.fecha_programada ASC, t.id_tarea ASC;
-
--- ---------------------------------------------------------------------
--- V08: vw_ranking_servicios
--- Ordena los servicios adicionales por demanda e ingresos generados.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_ranking_servicios AS
-SELECT s.id_servicio,
-       s.nombre AS servicio,
-       s.precio AS precio_vigente,
-       COUNT(c.id_consumo) AS veces_solicitado,
-       COALESCE(SUM(c.cantidad), 0) AS unidades_vendidas,
-       COALESCE(SUM(c.subtotal), 0.00) AS ingreso_total
-  FROM servicio s
-  LEFT JOIN consumo c ON c.id_servicio = s.id_servicio
- GROUP BY s.id_servicio, s.nombre, s.precio
- ORDER BY ingreso_total DESC, unidades_vendidas DESC;
-
--- ---------------------------------------------------------------------
--- V09: vw_movimientos_hoy
--- Llegadas (check-in) y salidas (check-out) previstas para la fecha actual.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_movimientos_hoy AS
-SELECT CASE
-           WHEN r.fecha_entrada = CURRENT_DATE THEN 'LLEGADA (Check-in)'
-           ELSE 'SALIDA (Check-out)'
-       END AS tipo_movimiento,
-       r.codigo,
-       r.estado,
-       h.numero AS habitacion,
-       hu.nombres || ' ' || hu.apellidos AS huesped,
-       hu.telefono,
-       r.fecha_entrada,
-       r.fecha_salida
-  FROM reserva r
-  JOIN habitacion h ON h.id_habitacion = r.id_habitacion
-  JOIN huesped hu ON hu.id_huesped = r.id_huesped
- WHERE r.estado IN ('pendiente', 'confirmada')
-   AND (r.fecha_entrada = CURRENT_DATE OR r.fecha_salida = CURRENT_DATE)
- ORDER BY tipo_movimiento, h.numero;
-
--- ---------------------------------------------------------------------
--- V10: vw_historial_habitaciones
--- Presenta los cambios de estado registrados en historial_estado_habitacion.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_historial_habitaciones AS
-SELECT he.id_historial,
-       h.numero AS habitacion,
-       h.tipo,
-       he.estado_anterior,
-       he.estado_nuevo,
-       he.usuario,
-       he.fecha_cambio
-  FROM historial_estado_habitacion he
-  JOIN habitacion h ON h.id_habitacion = he.id_habitacion
- ORDER BY he.fecha_cambio DESC, he.id_historial DESC;
-
--- =====================================================================
--- PROCEDIMIENTOS ALMACENADOS (P01 - P10)
--- =====================================================================
-
--- =====================================================================
--- HOTEL EDIFICIO TORRICO - 05_procedimientos.sql
--- 10 Procedimientos Almacenados en PL/pgSQL (P01 - P10)
--- Base de datos: PostgreSQL (Supabase)
--- Prerrequisito: Haber ejecutado 01_funciones.sql y 02_disparadores.sql
--- =====================================================================
-
--- ---------------------------------------------------------------------
--- P01: sp_registrar_huesped
--- Registra un huésped nuevo verificando que la cédula no exista.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_registrar_huesped(
+CREATE PROCEDURE sp_registrar_huesped(
     p_cedula    VARCHAR,
     p_nombres   VARCHAR,
     p_apellidos VARCHAR,
@@ -1954,6 +1669,7 @@ CREATE OR REPLACE PROCEDURE sp_registrar_huesped(
     p_telefono  VARCHAR
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM huesped WHERE cedula = p_cedula) THEN
@@ -1965,11 +1681,7 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P02: sp_registrar_reserva
--- Valida huésped, habitación y disponibilidad, y crea la reserva.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_registrar_reserva(
+CREATE PROCEDURE sp_registrar_reserva(
     p_cedula      VARCHAR,
     p_numero_hab  VARCHAR,
     p_entrada     DATE,
@@ -1978,6 +1690,7 @@ CREATE OR REPLACE PROCEDURE sp_registrar_reserva(
     INOUT p_codigo VARCHAR DEFAULT NULL
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_huesped INT;
@@ -2008,12 +1721,9 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P03: sp_confirmar_reserva
--- Cambia el estado de una reserva de 'pendiente' a 'confirmada'.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_confirmar_reserva(p_codigo VARCHAR)
+CREATE PROCEDURE sp_confirmar_reserva(p_codigo VARCHAR)
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_estado VARCHAR(20);
@@ -2035,12 +1745,9 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P04: sp_cancelar_reserva
--- Cancela una reserva activa siempre que no tenga factura vigente.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_cancelar_reserva(p_codigo VARCHAR)
+CREATE PROCEDURE sp_cancelar_reserva(p_codigo VARCHAR)
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_res INT;
@@ -2067,12 +1774,9 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P05: sp_checkout_reserva
--- Finaliza la estadía confirmada y libera la habitación (dispara T05).
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_checkout_reserva(p_codigo VARCHAR)
+CREATE PROCEDURE sp_checkout_reserva(p_codigo VARCHAR)
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_res INT;
@@ -2101,16 +1805,13 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P06: sp_registrar_consumo
--- Registra un servicio adicional consumido en una reserva confirmada.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_registrar_consumo(
+CREATE PROCEDURE sp_registrar_consumo(
     p_codigo_reserva VARCHAR,
     p_servicio       VARCHAR,
     p_cantidad       INT
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_res  INT;
@@ -2131,15 +1832,12 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P07: sp_generar_factura
--- Crea factura y detalles (hospedaje + consumos) aplicando descuento e IVA.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_generar_factura(
+CREATE PROCEDURE sp_generar_factura(
     p_codigo_reserva VARCHAR,
     INOUT p_numero   VARCHAR DEFAULT NULL
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_res   INT;
@@ -2208,16 +1906,13 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P08: sp_registrar_pago
--- Registra un pago sobre una factura identificándola por su número.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_registrar_pago(
+CREATE PROCEDURE sp_registrar_pago(
     p_numero_factura VARCHAR,
     p_monto          NUMERIC,
     p_metodo         VARCHAR
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_fac INT;
@@ -2234,15 +1929,12 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P09: sp_anular_factura
--- Anula una factura emitida siempre que no registre pagos.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_anular_factura(
+CREATE PROCEDURE sp_anular_factura(
     p_numero_factura VARCHAR,
     p_motivo         VARCHAR
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_fac INT;
@@ -2270,15 +1962,12 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- P10: sp_enviar_mantenimiento
--- Cambia la habitación a 'mantenimiento' y crea la tarea al técnico disponible.
--- ---------------------------------------------------------------------
-CREATE OR REPLACE PROCEDURE sp_enviar_mantenimiento(
+CREATE PROCEDURE sp_enviar_mantenimiento(
     p_numero_hab  VARCHAR,
     p_descripcion VARCHAR
 )
 LANGUAGE plpgsql
+SET search_path = torrico, extensions, pg_temp
 AS $$
 DECLARE
     v_id_hab INT;
@@ -2309,7 +1998,285 @@ BEGIN
 END;
 $$;
 
--- ---------------------------------------------------------------------
--- FIN DE LA INSTALACION COMPLETA
--- ---------------------------------------------------------------------
+-- ======================================================================
+-- 08. Disparadores y auditoría
+-- ======================================================================
+
+CREATE TRIGGER trg_huesped_validar_cedula
+    BEFORE INSERT OR UPDATE ON huesped
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_huesped_validar_cedula();
+
+CREATE TRIGGER trg_reserva_validar_reglas
+    BEFORE INSERT ON reserva
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_reserva_validar_reglas();
+
+CREATE TRIGGER trg_reserva_completar_datos
+    BEFORE INSERT OR UPDATE OF fecha_entrada, fecha_salida, id_habitacion, num_huespedes, estado ON reserva
+    FOR EACH ROW EXECUTE FUNCTION fn_trg_reserva_completar_datos();
+
+CREATE TRIGGER trg_habitacion_historial_estado
+    AFTER UPDATE OF estado ON habitacion
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_habitacion_historial_estado();
+
+CREATE TRIGGER trg_reserva_finalizada_limpieza
+    AFTER UPDATE OF estado ON reserva
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_reserva_finalizada_limpieza();
+
+CREATE TRIGGER trg_reserva_proteger_cerradas
+    BEFORE UPDATE OR DELETE ON reserva
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_reserva_proteger_cerradas();
+
+CREATE TRIGGER trg_auditoria_huesped
+    AFTER INSERT OR UPDATE OR DELETE ON huesped
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_auditoria_huesped();
+
+CREATE TRIGGER trg_consumo_completar
+    BEFORE INSERT ON consumo
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_consumo_completar();
+
+CREATE TRIGGER trg_pago_actualizar_factura
+    AFTER INSERT ON pago
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_pago_actualizar_factura();
+
+CREATE TRIGGER trg_tarea_completada
+    BEFORE UPDATE OF estado ON tarea_personal
+    FOR EACH ROW
+    EXECUTE FUNCTION fn_trg_tarea_completada();
+
+CREATE TRIGGER trg_precio_hospedaje BEFORE INSERT ON detalle_factura FOR EACH ROW
+WHEN (NEW.descuento_pct IS NULL AND NEW.descripcion LIKE 'Hospedaje habitación %' AND NEW.cantidad > 0)
+EXECUTE FUNCTION fn_trg_precio_hospedaje();
+
+CREATE TRIGGER trg_guardar_alquiler BEFORE INSERT OR UPDATE ON alquiler_mensual FOR EACH ROW EXECUTE FUNCTION fn_guardar_alquiler();
+
+CREATE TRIGGER trg_guardar_reserva_operativa BEFORE INSERT OR UPDATE ON reserva FOR EACH ROW EXECUTE FUNCTION fn_guardar_reserva_operativa();
+
+CREATE TRIGGER trg_bloquear_limpieza AFTER UPDATE OF estado ON reserva FOR EACH ROW EXECUTE FUNCTION fn_bloquear_limpieza();
+
+CREATE TRIGGER trg_liberar_habitacion_tarea AFTER UPDATE OF estado ON tarea_personal
+FOR EACH ROW EXECUTE FUNCTION fn_liberar_habitacion_tarea();
+
+CREATE TRIGGER trg_proteger_habitacion_operativa BEFORE UPDATE ON habitacion
+FOR EACH ROW EXECUTE FUNCTION fn_proteger_habitacion_operativa();
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON reserva
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_reserva');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON habitacion
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_habitacion');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON factura
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_factura');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON pago
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_pago');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON usuario
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_usuario');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON tarea_personal
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_tarea');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON alquiler_mensual
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_alquiler');
+
+CREATE TRIGGER trg_auditoria_operativa AFTER INSERT OR UPDATE OR DELETE ON cobro_alquiler
+    FOR EACH ROW EXECUTE FUNCTION fn_auditoria_operativa('id_cobro');
+
+-- ======================================================================
+-- 09. Vistas de operación y reportes
+-- ======================================================================
+
+CREATE VIEW vw_reservas_detalle AS
+SELECT r.id_reserva,
+       r.codigo,
+       r.estado,
+       r.fecha_entrada,
+       r.fecha_salida,
+       (r.fecha_salida - r.fecha_entrada) AS noches,
+       r.num_huespedes,
+       h.numero AS habitacion,
+       h.tipo AS tipo_habitacion,
+       h.tarifa_noche,
+       hu.cedula,
+       hu.nombres || ' ' || hu.apellidos AS huesped,
+       hu.categoria AS categoria_huesped,
+       r.total_estimado
+  FROM reserva r
+  JOIN huesped hu ON hu.id_huesped = r.id_huesped
+  JOIN habitacion h ON h.id_habitacion = r.id_habitacion;
+
+CREATE VIEW vw_habitaciones_hoy AS
+SELECT h.id_habitacion,
+       h.numero,
+       h.tipo,
+       h.capacidad,
+       h.tarifa_noche,
+       h.estado AS estado_habitacion,
+       h.ultima_limpieza,
+       r.codigo AS reserva_activa,
+       hu.nombres || ' ' || hu.apellidos AS huesped_actual,
+       r.fecha_salida AS salida_prevista
+  FROM habitacion h
+  LEFT JOIN reserva r
+    ON r.id_habitacion = h.id_habitacion
+   AND r.estado = 'confirmada'
+   AND CURRENT_DATE >= r.fecha_entrada
+   AND CURRENT_DATE < r.fecha_salida
+  LEFT JOIN huesped hu ON hu.id_huesped = r.id_huesped
+ ORDER BY h.numero;
+
+CREATE VIEW vw_ocupacion_mensual AS
+SELECT EXTRACT(YEAR FROM r.fecha_entrada)::INT AS anio,
+       EXTRACT(MONTH FROM r.fecha_entrada)::INT AS mes,
+       to_char(date_trunc('month', r.fecha_entrada), 'YYYY-MM') AS periodo,
+       COUNT(*) AS total_reservas,
+       COUNT(*) FILTER (WHERE r.estado = 'cancelada') AS reservas_canceladas,
+       COALESCE(SUM(r.fecha_salida - r.fecha_entrada)
+           FILTER (WHERE r.estado IN ('confirmada', 'finalizada')), 0) AS noches_vendidas,
+       COALESCE(SUM(r.total_estimado)
+           FILTER (WHERE r.estado IN ('confirmada', 'finalizada')), 0.00) AS ingreso_hospedaje
+  FROM reserva r
+ GROUP BY 1, 2, 3
+ ORDER BY anio DESC, mes DESC;
+
+CREATE VIEW vw_ingresos_mensuales AS
+SELECT to_char(date_trunc('month', f.fecha_emision), 'YYYY-MM') AS periodo,
+       COUNT(f.id_factura) AS facturas_emitidas,
+       COALESCE(SUM(f.subtotal), 0.00) AS subtotal_bruto,
+       COALESCE(SUM(f.descuento), 0.00) AS total_descuentos,
+       COALESCE(SUM(f.iva), 0.00) AS total_iva,
+       COALESCE(SUM(f.total), 0.00) AS total_facturado,
+       COALESCE(SUM(p.pagado), 0.00) AS total_cobrado
+  FROM factura f
+  LEFT JOIN (
+      SELECT id_factura, SUM(monto) AS pagado
+        FROM pago
+       GROUP BY id_factura
+  ) p ON p.id_factura = f.id_factura
+ WHERE f.estado <> 'anulada'
+ GROUP BY 1
+ ORDER BY 1 DESC;
+
+CREATE VIEW vw_huespedes_frecuentes AS
+SELECT hu.id_huesped,
+       hu.cedula,
+       hu.nombres || ' ' || hu.apellidos AS huesped,
+       hu.categoria,
+       COUNT(DISTINCT r.id_reserva) FILTER (WHERE r.estado = 'finalizada') AS estadias_finalizadas,
+       COALESCE(SUM(r.fecha_salida - r.fecha_entrada)
+           FILTER (WHERE r.estado = 'finalizada'), 0) AS noches_acumuladas,
+       COALESCE(SUM(f.total) FILTER (WHERE f.estado <> 'anulada'), 0.00) AS gasto_total
+  FROM huesped hu
+  LEFT JOIN reserva r ON r.id_huesped = hu.id_huesped
+  LEFT JOIN factura f ON f.id_reserva = r.id_reserva
+ GROUP BY hu.id_huesped, hu.cedula, hu.nombres, hu.apellidos, hu.categoria
+ ORDER BY estadias_finalizadas DESC, gasto_total DESC;
+
+CREATE VIEW vw_facturas_pendientes AS
+SELECT f.id_factura,
+       f.numero,
+       f.fecha_emision::DATE AS fecha_emision,
+       (CURRENT_DATE - f.fecha_emision::DATE) AS dias_antiguedad,
+       r.codigo AS codigo_reserva,
+       COALESCE(f.identificacion_destinatario,hu.cedula) AS cedula,
+       COALESCE(f.destinatario,hu.nombres || ' ' || hu.apellidos) AS huesped,
+       f.total,
+       COALESCE(SUM(p.monto), 0.00) AS abonado,
+       ROUND(f.total - COALESCE(SUM(p.monto), 0.00), 2) AS saldo_pendiente
+  FROM factura f
+  LEFT JOIN reserva r ON r.id_reserva = f.id_reserva
+  LEFT JOIN huesped hu ON hu.id_huesped = f.id_huesped
+  LEFT JOIN pago p ON p.id_factura = f.id_factura
+ WHERE f.estado = 'emitida'
+ GROUP BY f.id_factura, f.numero, f.fecha_emision, r.codigo, hu.cedula, hu.nombres, hu.apellidos, f.total
+HAVING ROUND(f.total - COALESCE(SUM(p.monto), 0.00), 2) > 0
+ ORDER BY f.fecha_emision ASC;
+
+CREATE VIEW vw_tareas_pendientes AS
+SELECT t.id_tarea,
+       t.tipo,
+       t.estado,
+       t.fecha_programada,
+       COALESCE(h.numero, 'General') AS habitacion,
+       COALESCE(e.nombres || ' ' || e.apellidos, 'Sin asignar') AS responsable,
+       t.descripcion
+  FROM tarea_personal t
+  LEFT JOIN habitacion h ON h.id_habitacion = t.id_habitacion
+  LEFT JOIN empleado e ON e.id_empleado = t.id_empleado
+ WHERE t.estado IN ('pendiente', 'en_proceso')
+ ORDER BY t.fecha_programada ASC, t.id_tarea ASC;
+
+CREATE VIEW vw_ranking_servicios AS
+SELECT s.id_servicio,
+       s.nombre AS servicio,
+       s.precio AS precio_vigente,
+       COUNT(c.id_consumo) AS veces_solicitado,
+       COALESCE(SUM(c.cantidad), 0) AS unidades_vendidas,
+       COALESCE(SUM(c.subtotal), 0.00) AS ingreso_total
+  FROM servicio s
+  LEFT JOIN consumo c ON c.id_servicio = s.id_servicio
+ GROUP BY s.id_servicio, s.nombre, s.precio
+ ORDER BY ingreso_total DESC, unidades_vendidas DESC;
+
+CREATE VIEW vw_movimientos_hoy AS
+SELECT CASE
+           WHEN r.fecha_entrada = CURRENT_DATE THEN 'LLEGADA (Check-in)'
+           ELSE 'SALIDA (Check-out)'
+       END AS tipo_movimiento,
+       r.codigo,
+       r.estado,
+       h.numero AS habitacion,
+       hu.nombres || ' ' || hu.apellidos AS huesped,
+       hu.telefono,
+       r.fecha_entrada,
+       r.fecha_salida
+  FROM reserva r
+  JOIN habitacion h ON h.id_habitacion = r.id_habitacion
+  JOIN huesped hu ON hu.id_huesped = r.id_huesped
+ WHERE r.estado IN ('pendiente', 'confirmada')
+   AND (r.fecha_entrada = CURRENT_DATE OR r.fecha_salida = CURRENT_DATE)
+ ORDER BY tipo_movimiento, h.numero;
+
+CREATE VIEW vw_historial_habitaciones AS
+SELECT he.id_historial,
+       COALESCE(he.numero_habitacion,h.numero) AS habitacion,
+       h.tipo,
+       he.estado_anterior,
+       he.estado_nuevo,
+       he.usuario,
+       he.fecha_cambio
+  FROM historial_estado_habitacion he
+  LEFT JOIN habitacion h ON h.id_habitacion = he.id_habitacion
+ ORDER BY he.fecha_cambio DESC, he.id_historial DESC;
+
+-- ======================================================================
+-- 10. Registro y verificación de la instalación
+-- ======================================================================
+
+INSERT INTO migracion_sistema (version) VALUES (1), (2), (3), (4), (5);
+
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM habitacion) <> 21 THEN
+        RAISE EXCEPTION 'El inventario inicial debe contener 21 habitaciones.';
+    END IF;
+END $$;
+
+SELECT current_schema() AS esquema,
+       (SELECT max(version) FROM migracion_sistema) AS version,
+       count(*) AS habitaciones,
+       count(*) FILTER (WHERE estado='disponible') AS disponibles,
+       count(*) FILTER (WHERE estado='ocupada') AS ocupadas,
+       count(*) FILTER (WHERE estado='mantenimiento') AS mantenimiento
+FROM habitacion;
+
 COMMIT;
