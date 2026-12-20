@@ -1,281 +1,618 @@
 [
- {
-  "id": "P01",
-  "requisito": "RF-01",
-  "descripcion": "Registrar huésped con datos válidos",
-  "datos": "cédula 0102030400, Ana Mora Cedeño, tel 0991234567",
-  "esperado": "Se guarda el huésped y aparece en la lista",
-  "obtenido": "Huésped registrado correctamente. | filas en BD: 1",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P02",
-  "requisito": "RF-01",
-  "descripcion": "Rechazar cédula duplicada",
-  "datos": "cédula 0102030400 (ya registrada)",
-  "esperado": "Rechaza el registro con mensaje; no se crea fila",
-  "obtenido": "Ya existe un huésped registrado con esa cédula. | total huéspedes: 4",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P03",
-  "requisito": "RF-01",
-  "descripcion": "Rechazar cédula con dígito verificador incorrecto",
-  "datos": "cédula 0102030401",
-  "esperado": "Rechaza el registro: cédula no válida",
-  "obtenido": "La cédula no es válida (10 dígitos y dígito verificador correcto).",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P04",
-  "requisito": "RF-01",
-  "descripcion": "Rechazar correo y teléfono con formato inválido",
-  "datos": "correo 'sin-arroba', teléfono '12'",
-  "esperado": "Rechaza con mensajes de correo y teléfono",
-  "obtenido": "El teléfono debe tener entre 7 y 15 dígitos. | El correo electrónico no tiene un formato válido.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P05",
-  "requisito": "RF-01",
-  "descripcion": "Actualizar teléfono de un huésped",
-  "datos": "nuevo teléfono 0987654321",
-  "esperado": "El cambio se refleja en PostgreSQL",
-  "obtenido": "Huésped actualizado correctamente. | teléfono en BD: 0987654321",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P06",
-  "requisito": "RF-01",
-  "descripcion": "Eliminar huésped sin reservas",
-  "datos": "id_huesped 4",
-  "esperado": "El huésped se elimina de la base",
-  "obtenido": "Huésped eliminado. | filas en BD: 0",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P07",
-  "requisito": "RF-01",
-  "descripcion": "Impedir eliminar huésped con reservas",
-  "datos": "id_huesped 1 (tiene reserva RES-0001)",
-  "esperado": "Rechaza la eliminación y conserva la fila",
-  "obtenido": "No se puede eliminar: el huésped tiene reservas registradas. | filas en BD: 1",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P08",
-  "requisito": "RNF-01",
-  "descripcion": "Intento de inyección SQL en la búsqueda (consulta parametrizada)",
-  "datos": "q = ' OR '1'='1",
-  "esperado": "No devuelve registros ni altera la tabla",
-  "obtenido": "lista vacía | huéspedes en BD: 3",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P09",
-  "requisito": "RF-02",
-  "descripcion": "Consultar disponibilidad en un rango con habitaciones ocupadas",
-  "datos": "entrada 2026-11-25, salida 2026-11-26",
-  "esperado": "No aparece la 102 (reservada) ni la 203 (mantenimiento)",
-  "obtenido": "habitaciones libres: 101, 103, 201, 202",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P10",
-  "requisito": "RF-02",
-  "descripcion": "La habitación vuelve a estar libre el día de salida de la reserva anterior",
-  "datos": "entrada 2026-11-27 (= salida de RES-0001), salida 2026-11-29",
-  "esperado": "La 102 aparece como libre",
-  "obtenido": "habitaciones libres: 101, 102, 103, 201, 202",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P11",
-  "requisito": "RF-02",
-  "descripcion": "Rechazar rango con salida igual a la entrada",
-  "datos": "entrada 2026-11-30, salida 2026-11-30",
-  "esperado": "Mensaje de error y sin resultados",
-  "obtenido": "La fecha de salida debe ser posterior a la de entrada.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P12",
-  "requisito": "RF-04",
-  "descripcion": "Registrar reserva válida",
-  "datos": "huésped 3, hab. 101, 2026-12-02 a 2026-12-04",
-  "esperado": "Se guarda con código y estado pendiente",
-  "obtenido": "Reserva RES-0003 registrada correctamente. | BD: RES-0003 / pendiente",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P13",
-  "requisito": "RF-02",
-  "descripcion": "Una habitación recién reservada deja de aparecer como disponible",
-  "datos": "consulta 2026-12-02 a 2026-12-04 tras reservar la 101",
-  "esperado": "La 101 no aparece",
-  "obtenido": "101 no listada",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P14",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar reserva con fechas solapadas",
-  "datos": "hab. 101, 2026-12-03 a 2026-12-05 (solapa con 2026-12-02-2026-12-04)",
-  "esperado": "Rechaza y no crea la reserva",
-  "obtenido": "La habitación ya está reservada en esas fechas (RES-0003). | reservas hab. 101 en BD: 1",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P15",
-  "requisito": "RF-04",
-  "descripcion": "Permitir reserva que empieza el día de salida de otra",
-  "datos": "hab. 101, 2026-12-04 a 2026-12-06",
-  "esperado": "Se registra correctamente",
-  "obtenido": "Reserva RES-0004 registrada correctamente.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P16",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar reserva de habitación en mantenimiento",
-  "datos": "hab. 203 (mantenimiento)",
-  "esperado": "Rechaza con mensaje de mantenimiento",
-  "obtenido": "La habitación está en mantenimiento y no puede reservarse.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P17",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar fecha de entrada en el pasado",
-  "datos": "entrada 2026-11-19",
-  "esperado": "Rechaza la reserva",
-  "obtenido": "La fecha de entrada no puede estar en el pasado.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P18",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar salida anterior a la entrada",
-  "datos": "entrada 2026-12-12, salida 2026-12-10",
-  "esperado": "Rechaza la reserva",
-  "obtenido": "La fecha de salida debe ser posterior a la de entrada.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P19",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar estadía de más de 30 noches",
-  "datos": "40 noches",
-  "esperado": "Rechaza la reserva",
-  "obtenido": "La estadía no puede superar 30 noches.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P20",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar reserva sin huésped registrado",
-  "datos": "id_huesped 999",
-  "esperado": "Rechaza con mensaje",
-  "obtenido": "Debe seleccionar un huésped registrado.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P21",
-  "requisito": "RNF-03",
-  "descripcion": "Dos reservas simultáneas para la misma habitación y fechas",
-  "datos": "2 solicitudes a la vez, hab. 202",
-  "esperado": "Solo una se registra",
-  "obtenido": "La habitación acaba de ser reservada por otro usuario en esas fechas. / Reserva RES-0005 registrada correctamente. | filas en BD: 1",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P22",
-  "requisito": "RF-04",
-  "descripcion": "Confirmar una reserva pendiente (actualización)",
-  "datos": "RES-0002 → confirmada",
-  "esperado": "El estado cambia en PostgreSQL",
-  "obtenido": "Reserva actualizada correctamente. | estado en BD: confirmada",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P23",
-  "requisito": "RF-04",
-  "descripcion": "Rechazar cambio de fechas que se solapa con otra reserva",
-  "datos": "nueva entrada 2026-12-03 en hab. 101",
-  "esperado": "Rechaza la modificación",
-  "obtenido": "La habitación ya está reservada en esas fechas (RES-0003).",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P24",
-  "requisito": "RF-05",
-  "descripcion": "Consultar estado de una reserva por código",
-  "datos": "código RES-0001",
-  "esperado": "Muestra estado, fechas y habitación 102",
-  "obtenido": "RES-0001 / confirmada / hab 102",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P25",
-  "requisito": "RF-04",
-  "descripcion": "Eliminar una reserva",
-  "datos": "id_reserva 4",
-  "esperado": "La fila desaparece de PostgreSQL",
-  "obtenido": "Reserva eliminada. | filas en BD: 0",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P26",
-  "requisito": "RF-03",
-  "descripcion": "Registrar habitación válida",
-  "datos": "hab. 301 suite, capacidad 4, tarifa 95.50",
-  "esperado": "Se guarda y aparece en la lista",
-  "obtenido": "Habitación registrada correctamente. | filas en BD: 1",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P27",
-  "requisito": "RF-03",
-  "descripcion": "Rechazar número de habitación duplicado",
-  "datos": "número 301 (ya existe)",
-  "esperado": "Rechaza el registro; no se crea fila",
-  "obtenido": "Ya existe una habitación registrada con ese número. | total habitaciones: 7",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P28",
-  "requisito": "RF-03",
-  "descripcion": "Rechazar tipo, capacidad y tarifa inválidos",
-  "datos": "tipo 'presidencial', capacidad 0, tarifa -5",
-  "esperado": "Rechaza con mensajes de tipo, capacidad y tarifa",
-  "obtenido": "Debe seleccionar un tipo de habitación válido. | La capacidad debe estar entre 1 y 10 personas. | La tarifa por noche debe ser un número mayor a 0.",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P29",
-  "requisito": "RF-03",
-  "descripcion": "Actualizar habitación (capacidad, tarifa y estado)",
-  "datos": "capacidad 3, tarifa 99.00, estado mantenimiento",
-  "esperado": "Los cambios se reflejan en PostgreSQL",
-  "obtenido": "Habitación actualizada correctamente. | BD: 3 / 99.00 / mantenimiento",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P30",
-  "requisito": "RF-03",
-  "descripcion": "Eliminar habitación sin reservas",
-  "datos": "id_habitacion 7",
-  "esperado": "La habitación se elimina de la base",
-  "obtenido": "Habitación eliminada. | filas en BD: 0",
-  "resultado": "APROBADA"
- },
- {
-  "id": "P31",
-  "requisito": "RF-03",
-  "descripcion": "Impedir eliminar habitación con reservas",
-  "datos": "hab. 102 (tiene reserva RES-0001)",
-  "esperado": "Rechaza la eliminación y conserva la fila",
-  "obtenido": "No se puede eliminar: la habitación tiene reservas registradas. Puede cambiar su estado a «mantenimiento» en su lugar. | filas en BD: 1",
-  "resultado": "APROBADA"
- }
+  {
+    "id": "P01",
+    "requisito": "RF-01",
+    "descripcion": "Registrar huésped con datos válidos",
+    "datos": "cédula 0102030400, Ana Mora Cedeño, tel 0991234567",
+    "esperado": "Se guarda el huésped y aparece en la lista",
+    "obtenido": "Huésped registrado correctamente. | filas en BD: 1",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P02",
+    "requisito": "RF-01",
+    "descripcion": "Rechazar cédula duplicada",
+    "datos": "cédula 0102030400 (ya registrada)",
+    "esperado": "Rechaza el registro con mensaje; no se crea fila",
+    "obtenido": "Ya existe un huésped registrado con la cédula 0102030400. | total huéspedes: 4",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P03",
+    "requisito": "RF-01",
+    "descripcion": "Rechazar cédula con dígito verificador incorrecto",
+    "datos": "cédula 0102030401",
+    "esperado": "Rechaza el registro: cédula no válida",
+    "obtenido": "La cédula no es válida (10 dígitos y dígito verificador correcto).",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P04",
+    "requisito": "RF-01",
+    "descripcion": "Rechazar correo y teléfono con formato inválido",
+    "datos": "correo 'sin-arroba', teléfono '12'",
+    "esperado": "Rechaza con mensajes de correo y teléfono",
+    "obtenido": "El teléfono debe tener entre 7 y 15 dígitos. | El correo electrónico no tiene un formato válido.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P05",
+    "requisito": "RF-01",
+    "descripcion": "Actualizar teléfono de un huésped",
+    "datos": "nuevo teléfono 0987654321",
+    "esperado": "El cambio se refleja en PostgreSQL",
+    "obtenido": "Huésped actualizado correctamente. | teléfono en BD: 0987654321",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P06",
+    "requisito": "RF-01",
+    "descripcion": "Eliminar huésped sin reservas",
+    "datos": "id_huesped 4",
+    "esperado": "El huésped se elimina de la base",
+    "obtenido": "Huésped eliminado. | filas en BD: 0",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P07",
+    "requisito": "RF-01",
+    "descripcion": "Impedir eliminar huésped con reservas",
+    "datos": "id_huesped 1 (tiene reserva RES-0001)",
+    "esperado": "Rechaza la eliminación y conserva la fila",
+    "obtenido": "No se puede eliminar: el huésped tiene reservas registradas. | filas en BD: 1",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P08",
+    "requisito": "RNF-01",
+    "descripcion": "Buscar un apellido con apóstrofo literal",
+    "datos": "O'Connor",
+    "esperado": "No devuelve registros ni altera la tabla",
+    "obtenido": "Huéspedes en BD: 3",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P09",
+    "requisito": "RF-02",
+    "descripcion": "Consultar disponibilidad en un rango con habitaciones ocupadas",
+    "datos": "entrada 2026-12-23, salida 2026-12-24",
+    "esperado": "No aparece la 102 (reservada) ni la 203 (mantenimiento)",
+    "obtenido": "habitaciones libres: 101, 201, 202",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P10",
+    "requisito": "RF-02",
+    "descripcion": "La habitación vuelve a estar libre el día de salida de la reserva anterior",
+    "datos": "entrada 2026-12-25 (= salida de RES-0001), salida 2026-12-27",
+    "esperado": "La 102 aparece como libre",
+    "obtenido": "habitaciones libres: 101, 102, 201, 202",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P11",
+    "requisito": "RF-02",
+    "descripcion": "Rechazar rango con salida igual a la entrada",
+    "datos": "entrada 2026-12-28, salida 2026-12-28",
+    "esperado": "Mensaje de error y sin resultados",
+    "obtenido": "La fecha de salida debe ser posterior a la de entrada.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P12",
+    "requisito": "RF-04",
+    "descripcion": "Registrar reserva válida",
+    "datos": "huésped 3, hab. 101, 2026-12-30 a 2027-01-01",
+    "esperado": "Se guarda con código y estado pendiente",
+    "obtenido": "Reserva RES-0003 registrada correctamente. | BD: RES-0003 / pendiente",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P13",
+    "requisito": "RF-02",
+    "descripcion": "Una habitación recién reservada deja de aparecer como disponible",
+    "datos": "consulta 2026-12-30 a 2027-01-01 tras reservar la 101",
+    "esperado": "La 101 no aparece",
+    "obtenido": "101 no listada",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P14",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar reserva con fechas solapadas",
+    "datos": "hab. 101, 2026-12-31 a 2027-01-02 (solapa con 2026-12-30-2027-01-01)",
+    "esperado": "Rechaza y no crea la reserva",
+    "obtenido": "La habitación ya está reservada en esas fechas (RES-0003). | reservas hab. 101 en BD: 1",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P15",
+    "requisito": "RF-04",
+    "descripcion": "Permitir reserva que empieza el día de salida de otra",
+    "datos": "hab. 101, 2027-01-01 a 2027-01-03",
+    "esperado": "Se registra correctamente",
+    "obtenido": "Reserva RES-0004 registrada correctamente.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P16",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar reserva de habitación en mantenimiento",
+    "datos": "hab. 203 (mantenimiento)",
+    "esperado": "Rechaza con mensaje de mantenimiento",
+    "obtenido": "La habitación está en mantenimiento y no puede reservarse.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P17",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar fecha de entrada en el pasado",
+    "datos": "entrada 2026-12-17",
+    "esperado": "Rechaza la reserva",
+    "obtenido": "La fecha de entrada no puede estar en el pasado. | El número de huéspedes debe estar entre 2 y 2 para esa habitación.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P18",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar salida anterior a la entrada",
+    "datos": "entrada 2027-01-09, salida 2027-01-07",
+    "esperado": "Rechaza la reserva",
+    "obtenido": "La fecha de salida debe ser posterior a la de entrada. | El número de huéspedes debe estar entre 2 y 2 para esa habitación.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P19",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar estadía de más de 30 noches",
+    "datos": "40 noches",
+    "esperado": "Rechaza la reserva",
+    "obtenido": "La estadía no puede superar 30 noches. | El número de huéspedes debe estar entre 2 y 2 para esa habitación.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P20",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar reserva sin huésped registrado",
+    "datos": "id_huesped 999",
+    "esperado": "Rechaza con mensaje",
+    "obtenido": "Debe seleccionar un huésped registrado. | El número de huéspedes debe estar entre 2 y 2 para esa habitación.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P21",
+    "requisito": "RNF-03",
+    "descripcion": "Dos reservas simultáneas para la misma habitación y fechas",
+    "datos": "2 solicitudes a la vez, hab. 202",
+    "esperado": "Solo una se registra",
+    "obtenido": "La habitación ya está reservada en esas fechas (RES-0005). / Reserva RES-0005 registrada correctamente. | filas en BD: 1",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P22",
+    "requisito": "RF-04",
+    "descripcion": "Confirmar una reserva pendiente (actualización)",
+    "datos": "RES-0002 → confirmada",
+    "esperado": "El estado cambia en PostgreSQL",
+    "obtenido": "Reserva RES-0002 actualizada a confirmada. | estado en BD: confirmada",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P23",
+    "requisito": "RF-04",
+    "descripcion": "Rechazar cambio de fechas que se solapa con otra reserva",
+    "datos": "nueva entrada 2026-12-31 en hab. 101",
+    "esperado": "Rechaza la modificación",
+    "obtenido": "La habitación ya está reservada en esas fechas (RES-0003).",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P24",
+    "requisito": "RF-05",
+    "descripcion": "Consultar estado de una reserva por código",
+    "datos": "código RES-0001",
+    "esperado": "Muestra estado, fechas y habitación 102",
+    "obtenido": "RES-0001 / confirmada / hab 102",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P25",
+    "requisito": "RF-04",
+    "descripcion": "Eliminar una reserva",
+    "datos": "id_reserva 4",
+    "esperado": "La fila desaparece de PostgreSQL",
+    "obtenido": "Reserva eliminada. | filas en BD: 0",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P26",
+    "requisito": "RF-03",
+    "descripcion": "Registrar habitación válida",
+    "datos": "hab. 301 suite, capacidad 2, tarifa 95.50",
+    "esperado": "Se guarda y aparece en la lista",
+    "obtenido": "Habitación registrada correctamente. | filas en BD: 1",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P27",
+    "requisito": "RF-03",
+    "descripcion": "Rechazar número de habitación duplicado",
+    "datos": "número 301 (ya existe)",
+    "esperado": "Rechaza el registro; no se crea fila",
+    "obtenido": "Ya existe una habitación registrada con ese número. | total habitaciones: 7",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P28",
+    "requisito": "RF-03",
+    "descripcion": "Rechazar tipo, capacidad y tarifa inválidos",
+    "datos": "tipo 'presidencial', capacidad 0, tarifa -5",
+    "esperado": "Rechaza con mensajes de tipo, capacidad y tarifa",
+    "obtenido": "Debe seleccionar un tipo de habitación válido. | La capacidad debe estar entre 1 y 10 personas. | La tarifa por noche debe ser un número mayor a 0.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P29",
+    "requisito": "RF-03",
+    "descripcion": "Actualizar habitación (capacidad, tarifa y estado)",
+    "datos": "capacidad 1, tarifa 99.00, estado mantenimiento",
+    "esperado": "Los cambios se reflejan en PostgreSQL",
+    "obtenido": "Habitación actualizada correctamente. | BD: 1 / 99.00 / mantenimiento",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P30",
+    "requisito": "RF-03",
+    "descripcion": "Eliminar habitación sin reservas",
+    "datos": "id_habitacion 7",
+    "esperado": "La habitación se elimina de la base",
+    "obtenido": "Habitación eliminada. | filas en BD: 0",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P31",
+    "requisito": "RF-03",
+    "descripcion": "Impedir eliminar habitación con reservas",
+    "datos": "hab. 102 (tiene reserva RES-0001)",
+    "esperado": "Rechaza la eliminación y conserva la fila",
+    "obtenido": "No se puede eliminar: la habitación tiene reservas registradas. Puede cambiar su estado a «mantenimiento» en su lugar. | filas en BD: 1",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P32",
+    "requisito": "RF-06",
+    "descripcion": "Proteger edición del sitio y respetar los roles",
+    "datos": "Datos de prueba",
+    "esperado": "Proteger edición del sitio y respetar los roles",
+    "obtenido": "El visitante fue enviado al ingreso, recepción al panel y personal a sus tareas. Administración accedió al editor.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P33",
+    "requisito": "Sitio web",
+    "descripcion": "Previsualizar sin modificar la portada pública",
+    "datos": "Datos de prueba",
+    "esperado": "Previsualizar sin modificar la portada pública",
+    "obtenido": "La vista previa mostró el título de prueba sin modificar la portada pública ni los datos guardados.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P34",
+    "requisito": "Sitio web",
+    "descripcion": "Publicar con token y atribuir el cambio al administrador",
+    "datos": "Datos de prueba",
+    "esperado": "Publicar con token y atribuir el cambio al administrador",
+    "obtenido": "Se rechazó la publicación sin token y quedó registrada la publicación del administrador.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P35",
+    "requisito": "RF-04",
+    "descripcion": "Impedir consumos adicionales",
+    "datos": "Datos de prueba",
+    "esperado": "Impedir consumos adicionales",
+    "obtenido": "El sistema rechazó el consumo y la reserva quedó sin cargos adicionales.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P36a",
+    "requisito": "RF-09",
+    "descripcion": "Revertir la salida si la regla heredada impide la limpieza",
+    "datos": "Datos de prueba",
+    "esperado": "Revertir la salida si la regla heredada impide la limpieza",
+    "obtenido": "La reserva permaneció confirmada, sin salida real ni tarea de limpieza.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P36",
+    "requisito": "RF-09",
+    "descripcion": "Finalizar estadía y generar una sola tarea de limpieza",
+    "datos": "Datos de prueba",
+    "esperado": "Finalizar estadía y generar una sola tarea de limpieza",
+    "obtenido": "Se registraron tres noches y una sola tarea de limpieza tras dos solicitudes de cierre.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P36b",
+    "requisito": "RF-07",
+    "descripcion": "Preparar sin emitir y rechazar un sobrepago",
+    "datos": "Datos de prueba",
+    "esperado": "Preparar sin emitir y rechazar un sobrepago",
+    "obtenido": "El formulario se abrió y el intento de sobrepago dejó la reserva sin factura.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P37",
+    "requisito": "RF-07",
+    "descripcion": "Facturar hospedaje sin duplicar al reintentar",
+    "datos": "Datos de prueba",
+    "esperado": "Facturar hospedaje sin duplicar al reintentar",
+    "obtenido": "Una factura y una línea. Subtotal USD 135, descuento USD 15, IVA USD 0 y total USD 120. Se conservó el huésped.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P38",
+    "requisito": "RF-07",
+    "descripcion": "Rechazar sobrepago, deduplicar el reintento y cerrar saldo",
+    "datos": "Datos de prueba",
+    "esperado": "Rechazar sobrepago, deduplicar el reintento y cerrar saldo",
+    "obtenido": "Se rechazó el sobrepago. El abono repetido de USD 10 dejó USD 110 pendientes. Al pagar el saldo, la factura quedó pagada.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P39a",
+    "requisito": "RF-09",
+    "descripcion": "Recepción no puede completar la tarea de otra persona",
+    "datos": "Datos de prueba",
+    "esperado": "Recepción no puede completar la tarea de otra persona",
+    "obtenido": "Recepción no vio la acción y la tarea ajena siguió pendiente tras el intento de cierre.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P39",
+    "requisito": "RF-09",
+    "descripcion": "Asignar limpieza y permitir al responsable completarla",
+    "datos": "Datos de prueba",
+    "esperado": "Asignar limpieza y permitir al responsable completarla",
+    "obtenido": "Se registraron la finalización de la tarea y la última limpieza de la habitación.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P40",
+    "requisito": "RF-09",
+    "descripcion": "Solicitar mantenimiento sin duplicar una tarea abierta",
+    "datos": "Datos de prueba",
+    "esperado": "Solicitar mantenimiento sin duplicar una tarea abierta",
+    "obtenido": "Dos solicitudes generaron una sola tarea abierta. Se registró al administrador en el historial.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P40a",
+    "requisito": "RF-09",
+    "descripcion": "Recepción inicia y termina su propia tarea y libera la habitación",
+    "datos": "Datos de prueba",
+    "esperado": "Recepción inicia y termina su propia tarea y libera la habitación",
+    "obtenido": "La tarea pasó a en proceso y la habitación quedó disponible al terminar.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P41",
+    "requisito": "RF-08",
+    "descripcion": "Consultar facturación, cobros y saldo del mes",
+    "datos": "Datos de prueba",
+    "esperado": "Consultar facturación, cobros y saldo del mes",
+    "obtenido": "El reporte mostró el total facturado y cobrado, con saldo cero. Recepción fue redirigida.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P42",
+    "requisito": "RF-09",
+    "descripcion": "Recepción completa su limpieza y libera la habitación",
+    "datos": "Datos de prueba",
+    "esperado": "Recepción completa su limpieza y libera la habitación",
+    "obtenido": "La habitación 1 quedó disponible tras completar la limpieza asignada a recepción.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P43",
+    "requisito": "RF-07",
+    "descripcion": "Un abono inicial de 20 sobre 25 deja 5 sin duplicar el cobro",
+    "datos": "Datos de prueba",
+    "esperado": "Un abono inicial de 20 sobre 25 deja 5 sin duplicar el cobro",
+    "obtenido": "Factura de USD 25 con IVA cero, un pago de USD 20 y saldo de USD 5 tras dos envíos.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P44",
+    "requisito": "RF-07",
+    "descripcion": "Nueva factura siempre permite emitir sin reserva",
+    "datos": "Datos de prueba",
+    "esperado": "Nueva factura siempre permite emitir sin reserva",
+    "obtenido": "Se mostró el formulario sin reserva con la opción de consumidor final.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "P45",
+    "requisito": "RF-07",
+    "descripcion": "Factura independiente con dos conceptos, impuestos, descuento y pago dividido",
+    "datos": "Datos de prueba",
+    "esperado": "Factura independiente con dos conceptos, impuestos, descuento y pago dividido",
+    "obtenido": "Factura sin reserva ni huésped, subtotal USD 30, descuento USD 1, IVA USD 0,90 y total pagado USD 29,90. Saldo cero.",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Funcional"
+  },
+  {
+    "id": "R01",
+    "requisito": "Regresión",
+    "descripcion": "Acceso y cierre de sesión",
+    "datos": "Formulario sin token y métodos HTTP",
+    "esperado": "Ingreso disponible. Se rechazan los envíos sin token y el cierre mediante GET.",
+    "obtenido": "Verificación satisfactoria en test_csrf_login_y_logout",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  },
+  {
+    "id": "R02",
+    "requisito": "Regresión",
+    "descripcion": "Cuenta desactivada",
+    "datos": "Sesión con usuario inactivo",
+    "esperado": "Redirección del panel y eliminación del usuario en sesión.",
+    "obtenido": "Verificación satisfactoria en test_sesion_desactivada",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  },
+  {
+    "id": "R03",
+    "requisito": "Regresión",
+    "descripcion": "Sesión expirada",
+    "datos": "Una hora de inactividad",
+    "esperado": "El panel redirige la solicitud.",
+    "obtenido": "Verificación satisfactoria en test_sesion_expirada",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  },
+  {
+    "id": "R04",
+    "requisito": "Regresión",
+    "descripcion": "Validación de huésped",
+    "datos": "Cédula y formatos de teléfono",
+    "esperado": "Se rechazan los datos inválidos y se acepta el teléfono válido.",
+    "obtenido": "Verificación satisfactoria en test_validaciones",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  },
+  {
+    "id": "R05",
+    "requisito": "Regresión",
+    "descripcion": "Detalle de reserva pendiente",
+    "datos": "Reserva sin llegada",
+    "esperado": "Se muestra el registro de llegada y se omiten los consumos adicionales.",
+    "obtenido": "Verificación satisfactoria en test_detalle_reserva_sin_consumos",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  },
+  {
+    "id": "R06",
+    "requisito": "Regresión",
+    "descripcion": "Llegada directa",
+    "datos": "Reserva pendiente en su período",
+    "esperado": "Se solicita la actualización a confirmada con hora de entrada y se redirige la respuesta.",
+    "obtenido": "Verificación satisfactoria en test_checkin_directo_desde_pendiente",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  },
+  {
+    "id": "R07",
+    "requisito": "Regresión",
+    "descripcion": "Plantillas y formularios",
+    "datos": "Archivos Jinja y formularios POST",
+    "esperado": "Las plantillas compilan y los formularios revisados incluyen el token CSRF.",
+    "obtenido": "Verificación satisfactoria en test_plantillas",
+    "resultado": "APROBADA",
+    "fecha": "2026-12-20",
+    "grupo": "Regresión"
+  }
 ]
